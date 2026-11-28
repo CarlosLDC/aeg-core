@@ -73,7 +73,9 @@ public class CompanyServiceImpl implements CompanyService {
     @Transactional(readOnly = true)
     public Optional<CompanyResponse> resolveByRif(String rif) {
         User currentUser = securityScope.currentUser();
-        if (currentUser.getRole() != Role.ADMIN && !Role.isDistributorScoped(currentUser.getRole())) {
+        if (currentUser.getRole() != Role.ADMIN
+                && currentUser.getRole() != Role.FINANCE
+                && !Role.isDistributorScoped(currentUser.getRole())) {
             return Optional.empty();
         }
         String standard = Company.toStandardRif(rif);

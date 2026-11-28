@@ -98,7 +98,7 @@ public class SecurityScopeService {
 	public BranchScope resolveBranchScope() {
 		User user = currentUser();
 		return switch (user.getRole()) {
-			case ADMIN, SENIAT -> BranchScope.all();
+			case ADMIN, SENIAT, FINANCE -> BranchScope.all();
 			case DISTRIBUTOR -> {
 				if (user.getDistributorId() == null) {
 					yield BranchScope.none();
@@ -117,7 +117,6 @@ public class SecurityScopeService {
 				}
 				yield BranchScope.scoped(Set.of(user.getBranchId()));
 			}
-			case FINANCE -> BranchScope.none();
 		};
 	}
 
@@ -144,7 +143,7 @@ public class SecurityScopeService {
 
 	public void assertBranchReadable(Long branchId) {
 		User user = currentUser();
-		if (isGlobalReader()) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
 			return;
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -216,7 +215,7 @@ public class SecurityScopeService {
 
 	public void assertPrinterInScope(Printer printer) {
 		User user = currentUser();
-		if (isGlobalReader()) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
 			return;
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -325,7 +324,7 @@ public class SecurityScopeService {
 
 	public List<Printer> findVisiblePrinters() {
 		User user = currentUser();
-		if (isGlobalReader()) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
 			return printerRepository.findAll();
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -346,6 +345,9 @@ public class SecurityScopeService {
 		if (isGlobalReader()) {
 			return sealRepository.findAll();
 		}
+		if (currentUser().getRole() == Role.FINANCE) {
+			return List.of();
+		}
 		if (Role.isServiceCenterStaff(currentUser())) {
 			return List.of();
 		}
@@ -363,6 +365,9 @@ public class SecurityScopeService {
 	public void assertSealInScope(Seal seal) {
 		if (isGlobalReader()) {
 			return;
+		}
+		if (currentUser().getRole() == Role.FINANCE) {
+			throw new AccessDeniedException("Not allowed to access this seal");
 		}
 		if (Role.isServiceCenterStaff(currentUser())) {
 			throw new AccessDeniedException("Not allowed to access this seal");

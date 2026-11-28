@@ -332,6 +332,44 @@ class RolePermissionsIT {
         assertThat(crossTenantStaInf.statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void financeRoleCanReadOrderRelatedEntitiesAndCannotMutateThem() throws Exception {
+        ensureUser("finance-perm@test.local", Role.FINANCE, null, null, null);
+        var financeLogin = login("finance-perm@test.local", PASS, "CORE_ADMIN");
+        assertThat(financeLogin.statusCode()).isEqualTo(200);
+        Matcher matcher = Pattern.compile("\"token\":\"([^\"]+)\"").matcher(financeLogin.body());
+        assertThat(matcher.find()).isTrue();
+        String financeToken = matcher.group(1);
+
+        // Lectura permitida en entidades relacionadas con Orden
+        assertThat(get("/api/companies", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/branches", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/distributors", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/clients", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/service-centers", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/printers", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/printers/" + printerId, financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/printers/" + printerId + "/credit-payments", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/printer-models", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/inventory-boxes", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/commercial-invoices", financeToken).statusCode()).isEqualTo(200);
+        assertThat(get("/api/commercial-payments", financeToken).statusCode()).isEqualTo(200);
+
+        // Mutaciones fuera de comercial bloqueadas (403)
+        assertThat(post("/api/companies", "{\"businessName\":\"X\",\"rif\":\"J99999999\",\"contributorType\":\"ORDINARIO\"}", financeToken).statusCode()).isEqualTo(403);
+        assertThat(post("/api/branches", "{\"companyId\":1,\"city\":\"Caracas\",\"state\":\"DC\",\"address\":\"Av 1\"}", financeToken).statusCode()).isEqualTo(403);
+        assertThat(put("/api/printers/" + printerId, "{\"fiscalSerial\":\"RP1234567\",\"status\":\"ASIGNADA\"}", financeToken).statusCode()).isEqualTo(403);
+        assertThat(delete("/api/printers/" + printerId, financeToken).statusCode()).isEqualTo(403);
+        assertThat(patch("/api/printers/" + printerId + "/credit-plan", "{\"creditInstallments\":3}", financeToken).statusCode()).isEqualTo(403);
+
+        // Endpoints operativos/auditoria/admin bloqueados (403)
+        assertThat(get("/api/seals", financeToken).statusCode()).isEqualTo(403);
+        assertThat(get("/api/technical-services", financeToken).statusCode()).isEqualTo(403);
+        assertThat(get("/api/annual-inspections", financeToken).statusCode()).isEqualTo(403);
+        assertThat(get("/api/fiscal-books/printers", financeToken).statusCode()).isEqualTo(403);
+        assertThat(get("/api/admin/users", financeToken).statusCode()).isEqualTo(403);
+    }
+
     private User ensureUser(
             String username,
             Role role,
@@ -428,6 +466,43 @@ class RolePermissionsIT {
                 .uri(java.net.URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return java.net.http.HttpClient.newHttpClient().send(
+                builder.build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    private java.net.http.HttpResponse<String> get(String path, String token) throws Exception {
+        var builder = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("http://localhost:" + port + path))
+                .GET();
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return java.net.http.HttpClient.newHttpClient().send(
+                builder.build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    private java.net.http.HttpResponse<String> put(String path, String body, String token) throws Exception {
+        var builder = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .PUT(java.net.http.HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return java.net.http.HttpClient.newHttpClient().send(
+                builder.build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    private java.net.http.HttpResponse<String> delete(String path, String token) throws Exception {
+        var builder = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("http://localhost:" + port + path))
+                .DELETE();
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }

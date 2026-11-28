@@ -11,7 +11,7 @@ public enum Role {
     SERVICE_CENTER,
     /** Auditor SENIAT: solo portal de libros fiscales, lectura global sin altas. */
     SENIAT,
-    /** Panel comercial: órdenes y pagos. Sin operación de impresoras ni libro fiscal. */
+    /** Panel comercial: cobranza, órdenes y pagos; lectura de entidades relacionadas (empresas, sucursales, impresoras). */
     FINANCE;
 
     public static boolean isDistributorScoped(Role role) {

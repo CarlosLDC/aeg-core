@@ -25,7 +25,9 @@ import com.aeg.core.client.ClientBranchLinkPolicy;
 import com.aeg.core.client.ClientRepository;
 import com.aeg.core.distributor.Distributor;
 import com.aeg.core.distributor.DistributorRepository;
+import com.aeg.core.printer.Printer;
 import com.aeg.core.printer.PrinterRepository;
+import com.aeg.core.seal.Seal;
 import com.aeg.core.seal.SealRepository;
 import com.aeg.core.servicecenter.ServiceCenterRepository;
 
@@ -183,5 +185,29 @@ class SecurityScopeServiceTest {
 
 		User sameBranchTech = User.builder().id(12L).role(Role.TECHNICIAN).branchId(5L).build();
 		service.assertTechnicalServiceSignerInScope(sameBranchTech);
+	}
+
+	@Test
+	void financeRoleHasGlobalReadForBranchesAndPrintersButNeverForSeals() {
+		User finance = User.builder().id(20L).role(Role.FINANCE).build();
+		SecurityContextHolder.getContext().setAuthentication(
+				new UsernamePasswordAuthenticationToken(finance, null, List.of()));
+
+		var branchScope = service.resolveBranchScope();
+		assertThat(branchScope.visibility()).isEqualTo(BranchScope.Visibility.ALL);
+
+		service.assertBranchReadable(999L);
+
+		Printer printer = new Printer();
+		printer.setId(42L);
+		when(printerRepository.findAll()).thenReturn(List.of(printer));
+		assertThat(service.findVisiblePrinters()).containsExactly(printer);
+		service.assertPrinterInScope(printer);
+
+		assertThat(service.findVisibleSeals()).isEmpty();
+		Seal seal = new Seal();
+		seal.setPrinter(printer);
+		assertThatThrownBy(() -> service.assertSealInScope(seal))
+				.isInstanceOf(AccessDeniedException.class);
 	}
 }

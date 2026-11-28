@@ -54,6 +54,14 @@ public class SecurityConfig {
 			"DISTRIBUTOR"
 	};
 
+	private static final String[] ORGANIZATION_READ_ROLES = {
+			"ADMIN", "DISTRIBUTOR", "FINANCE"
+	};
+
+	private static final String[] PRINTER_READ_ROLES = {
+			"ADMIN", "DISTRIBUTOR", "TECHNICIAN", "SERVICE_CENTER", "SENIAT", "FINANCE"
+	};
+
 	private final JwtAuthenticationFilter jwtAuthFilter;
 	private final PortalAuthorizationFilter portalAuthorizationFilter;
 	private final AppCorsProperties corsProperties;
@@ -87,8 +95,8 @@ public class SecurityConfig {
 				}
 				authorize
 				.requestMatchers("/api/admin/**").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.GET, "/api/companies/**").hasAnyRole("ADMIN", "DISTRIBUTOR", "FINANCE")
-				.requestMatchers(HttpMethod.GET, "/api/distributors/**", "/api/service-centers/**", "/api/branches/**", "/api/clients/**").hasAnyRole(PANEL_ROLES)
+				.requestMatchers(HttpMethod.GET, "/api/companies/**").hasAnyRole(ORGANIZATION_READ_ROLES)
+				.requestMatchers(HttpMethod.GET, "/api/distributors/**", "/api/service-centers/**", "/api/branches/**", "/api/clients/**").hasAnyRole(ORGANIZATION_READ_ROLES)
 				.requestMatchers(HttpMethod.POST, "/api/companies/**", "/api/branches/**", "/api/clients/**").hasAnyRole(PANEL_ROLES)
 				.requestMatchers(HttpMethod.POST, "/api/distributors/**", "/api/service-centers/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PUT, "/api/companies/**", "/api/branches/**").hasAnyRole("ADMIN", "DISTRIBUTOR")
@@ -119,11 +127,11 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.GET, "/api/firmwares", "/api/firmwares/*").hasAnyRole("ADMIN", "DISTRIBUTOR")
 				.requestMatchers(HttpMethod.GET, "/api/software", "/api/software/**").hasAnyRole("ADMIN", "DISTRIBUTOR")
 				.requestMatchers("/api/software/**", "/api/firmwares/**", "/api/mqtt/**").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.GET, "/api/printer-models/**").hasAnyRole("ADMIN", "DISTRIBUTOR")
+				.requestMatchers(HttpMethod.GET, "/api/printer-models/**").hasAnyRole("ADMIN", "DISTRIBUTOR", "FINANCE")
 				.requestMatchers(HttpMethod.POST, "/api/printer-models/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PUT, "/api/printer-models/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.DELETE, "/api/printer-models/**").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.GET, "/api/inventory-boxes/**").hasAnyRole("ADMIN", "DISTRIBUTOR")
+				.requestMatchers(HttpMethod.GET, "/api/inventory-boxes/**").hasAnyRole("ADMIN", "DISTRIBUTOR", "FINANCE")
 				.requestMatchers(HttpMethod.POST, "/api/inventory-boxes/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PUT, "/api/inventory-boxes/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.DELETE, "/api/inventory-boxes/**").hasRole("ADMIN")
@@ -132,12 +140,13 @@ public class SecurityConfig {
 						"/api/commercial-payments/**"
 				).hasAnyRole("ADMIN", "FINANCE")
 				.requestMatchers("/api/distributor-contracts/**", "/api/service-center-contracts/**").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.GET, "/api/printers/*/credit-payments").hasAnyRole("ADMIN", "DISTRIBUTOR")
+				.requestMatchers(HttpMethod.GET, "/api/printers/*/credit-payments").hasAnyRole("ADMIN", "DISTRIBUTOR", "FINANCE")
+				.requestMatchers(HttpMethod.GET, "/api/printers/*/delete-impact").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PATCH, "/api/printers/*/software").hasAnyRole("ADMIN", "DISTRIBUTOR")
 				.requestMatchers(HttpMethod.PATCH, "/api/printers/*/credit-plan").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.POST, "/api/printers/*/credit-payments").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.DELETE, "/api/printers/*/credit-payments/*").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.GET, "/api/printers/**").hasAnyRole(BOOK_READ_ROLES)
+				.requestMatchers(HttpMethod.GET, "/api/printers/**").hasAnyRole(PRINTER_READ_ROLES)
 				.requestMatchers(HttpMethod.POST, "/api/printers/*/enajenar").hasAnyRole("ADMIN", "DISTRIBUTOR")
 				.requestMatchers(HttpMethod.POST, "/api/printers/query-firmware").hasAnyRole("ADMIN", "DISTRIBUTOR")
 				.requestMatchers(HttpMethod.POST, "/api/printers/**").hasRole("ADMIN")
