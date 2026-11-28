@@ -10,7 +10,9 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.aeg.core.enajenacion.mqtt.EnajenacionProtocolException;
@@ -50,6 +52,8 @@ public class ToolsMqttService {
             "La impresora no respondió a tiempo. Verifique que esté encendida y conectada a la red.";
     private static final String ERROR_MESSAGE =
             "No se pudo completar la operación MQTT con la impresora.";
+    private static final Pattern SPECIAL_PRINTER_277_PATTERN =
+            Pattern.compile("^(?:[A-Z]+0*|0*)277$", Pattern.CASE_INSENSITIVE);
 
     private final PrinterRepository printerRepository;
     private final SecurityScopeService securityScope;
@@ -112,6 +116,39 @@ public class ToolsMqttService {
         PrinterContext ctx = resolvePrinter(printerId);
         publishFireAndForgetOnAnyBroker(ctx, payloadBuilder.rebootPrinterPayload());
         return ToolsMqttSimpleResponse.ok("Comando de reinicio enviado a la impresora.");
+    }
+
+    public ToolsMqttSimpleResponse setFiscalizacionMode(Long printerId, boolean enabled) {
+        Printer printer = loadPrinterInScope(printerId);
+        if (!isSpecialPrinter277(printer.getFiscalSerial())) {
+            throw new AccessDeniedException(
+                    "Esta operación solo está disponible para la impresora 277.");
+        }
+        PrinterContext ctx = toPrinterContext(printer);
+        try {
+            FiscalMqttResponseItem response = executeOnAnyBroker(
+                    ctx,
+                    c -> syncResponseAwaiter.registerWithMatcher(
+                            c.compactMac(), ToolsMqttResponseParser::isFiscalizacionModeResponse),
+                    c -> mqttService.publish(c.topic(), payloadBuilder.fiscalizacionModePayload(enabled)),
+                    c -> legacyClient.publishAndAwaitItem(
+                            c.compactMac(),
+                            payloadBuilder.fiscalizacionModePayload(enabled),
+                            ToolsMqttResponseParser::isFiscalizacionModeResponse,
+                            settings.defaultTimeoutSeconds()),
+                    settings.defaultTimeoutSeconds()).item();
+            String message = responseParser.parseFiscalizacionModeResponse(response, enabled);
+            return ToolsMqttSimpleResponse.ok(message);
+        } catch (ToolsMqttOperationException ex) {
+            return ToolsMqttSimpleResponse.error(ex.getMessage());
+        }
+    }
+
+    static boolean isSpecialPrinter277(String fiscalSerial) {
+        if (fiscalSerial == null) {
+            return false;
+        }
+        return SPECIAL_PRINTER_277_PATTERN.matcher(fiscalSerial.trim()).matches();
     }
 
     public ToolsReportZResponse listReportZ(Long printerId) {
@@ -378,7 +415,20 @@ public class ToolsMqttService {
             Consumer<PrinterContext> newBrokerPublish,
             Function<PrinterContext, T> legacyBrokerCall,
             int timeoutSeconds) {
-        PrinterContext ctx = resolvePrinter(printerId);
+        return executeOnAnyBroker(
+                resolvePrinter(printerId),
+                newBrokerRegister,
+                newBrokerPublish,
+                legacyBrokerCall,
+                timeoutSeconds);
+    }
+
+    private <T> BrokerReply<T> executeOnAnyBroker(
+            PrinterContext ctx,
+            Function<PrinterContext, CompletableFuture<T>> newBrokerRegister,
+            Consumer<PrinterContext> newBrokerPublish,
+            Function<PrinterContext, T> legacyBrokerCall,
+            int timeoutSeconds) {
         ReentrantLock lock = lockFor(ctx.compactMac());
         lock.lock();
         try {
@@ -482,10 +532,18 @@ public class ToolsMqttService {
         return new EnajenacionProtocolException(ERROR_MESSAGE);
     }
 
-    private PrinterContext resolvePrinter(Long printerId) {
+    private Printer loadPrinterInScope(Long printerId) {
         Printer printer = printerRepository.findById(printerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Printer not found with id: " + printerId));
         securityScope.assertPrinterInScope(printer);
+        return printer;
+    }
+
+    private PrinterContext resolvePrinter(Long printerId) {
+        return toPrinterContext(loadPrinterInScope(printerId));
+    }
+
+    private PrinterContext toPrinterContext(Printer printer) {
         if (printer.getMacAddress() == null || printer.getMacAddress().isBlank()) {
             throw new EnajenacionProtocolException(
                     "La impresora no tiene dirección MAC registrada. Regístrela antes de usar operaciones MQTT.");

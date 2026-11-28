@@ -30,6 +30,8 @@ public final class ToolsMqttConstants {
     public static final String STA_ENC_FIJ = "staEncFij";
     public static final String STA_PIE_FIJ = "staPieFij";
     public static final String STA_VER_FEC_HOR = "verFecHor";
+    public static final String STA_NO_FISCALIZA = "noFiscaliza";
+    public static final String STA_SI_FISCALIZA = "siFiscaliza";
 
     public static final String SPIFF_ACCESS = "AeG-1968-2024";
     public static final String PARAM_FAC_SPIFF_FILE = "paramFacSPIFF.json";

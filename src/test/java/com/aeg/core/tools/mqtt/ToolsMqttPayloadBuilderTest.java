@@ -75,4 +75,15 @@ class ToolsMqttPayloadBuilderTest {
         assertThat(node.path("cmd").asText()).isEqualTo("StaInf");
         assertThat(node.path("data").path("status").asText()).isEqualTo("verFecHor");
     }
+
+    @Test
+    void buildsFiscalizacionModePayloadsForSiAndNoFiscaliza() throws Exception {
+        JsonNode onNode = new ObjectMapper().readTree(builder.fiscalizacionModePayload(true));
+        assertThat(onNode.path("cmd").asText()).isEqualTo("StaInf");
+        assertThat(onNode.path("data").path("status").asText()).isEqualTo("siFiscaliza");
+
+        JsonNode offNode = new ObjectMapper().readTree(builder.fiscalizacionModePayload(false));
+        assertThat(offNode.path("cmd").asText()).isEqualTo("StaInf");
+        assertThat(offNode.path("data").path("status").asText()).isEqualTo("noFiscaliza");
+    }
 }

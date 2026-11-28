@@ -200,4 +200,29 @@ class ToolsMqttResponseParserTest {
         assertFalse(ToolsMqttResponseParser.isClockResponse(invalidItem));
         assertThrows(ToolsMqttOperationException.class, () -> parser.parseClock(invalidItem));
     }
+
+    @Test
+    void detectsAndParsesFiscalizacionModeResponse() {
+        FiscalMqttResponseItem ackItem = new FiscalMqttResponseItem("StaInf", 0, 0, "OK");
+        assertTrue(ToolsMqttResponseParser.isFiscalizacionModeResponse(ackItem));
+        assertEquals("OK", parser.parseFiscalizacionModeResponse(ackItem, true));
+
+        FiscalMqttResponseItem emptyAck = new FiscalMqttResponseItem("StaInf", 0, 0, null);
+        assertTrue(ToolsMqttResponseParser.isFiscalizacionModeResponse(emptyAck));
+        assertEquals(
+                "Fiscalización activada (siFiscaliza).",
+                parser.parseFiscalizacionModeResponse(emptyAck, true));
+        assertEquals(
+                "Fiscalización desactivada (noFiscaliza).",
+                parser.parseFiscalizacionModeResponse(emptyAck, false));
+
+        FiscalMqttResponseItem clockItem = new FiscalMqttResponseItem("StaInf", 0, 0, "11/11/2026 14:28:31");
+        assertFalse(ToolsMqttResponseParser.isFiscalizacionModeResponse(clockItem));
+
+        FiscalMqttResponseItem errorItem = new FiscalMqttResponseItem("StaInf", 20, 0, "Comando rechazado");
+        ToolsMqttOperationException ex = assertThrows(
+                ToolsMqttOperationException.class,
+                () -> parser.parseFiscalizacionModeResponse(errorItem, false));
+        assertEquals("Comando rechazado", ex.getMessage());
+    }
 }

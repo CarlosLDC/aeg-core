@@ -222,6 +222,32 @@ public class ToolsMqttResponseParser {
         return raw.replaceAll("\\s+", " ");
     }
 
+    public String parseFiscalizacionModeResponse(FiscalMqttResponseItem response, boolean enabled) {
+        if (response.code() != null && response.code() != 0) {
+            String message = response.dataS() != null && !response.dataS().isBlank()
+                    ? response.dataS().trim()
+                    : "Error al cambiar modo de fiscalización (code: " + response.code() + ")";
+            throw new ToolsMqttOperationException(message);
+        }
+        if (response.dataS() != null && !response.dataS().isBlank()) {
+            return response.dataS().trim();
+        }
+        return enabled
+                ? "Fiscalización activada (siFiscaliza)."
+                : "Fiscalización desactivada (noFiscaliza).";
+    }
+
+    public static boolean isFiscalizacionModeResponse(FiscalMqttResponseItem item) {
+        if (item == null || !ToolsMqttConstants.CMD_STA_INF.equalsIgnoreCase(item.cmd())) {
+            return false;
+        }
+        return !isStatusResponse(item)
+                && !isWifiScanResponse(item)
+                && !isFormasPagoResponse(item)
+                && !isClockResponse(item)
+                && !isHeaderFooterReadResponse(item);
+    }
+
     public static boolean isStatusResponse(FiscalMqttResponseItem item) {
         if (item == null || !ToolsMqttConstants.CMD_STA_INF.equalsIgnoreCase(item.cmd())) {
             return false;

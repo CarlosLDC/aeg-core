@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +24,7 @@ import java.util.function.Predicate;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.access.AccessDeniedException;
 
 import com.aeg.core.enajenacion.mqtt.EnajenacionProtocolException;
 import com.aeg.core.enajenacion.mqtt.FiscalMqttSyncResponseAwaiter;
@@ -278,5 +280,40 @@ class ToolsMqttServiceTest {
         ToolsMqttClockResponse legacyResponse = service.readClock(1L);
         assertTrue(legacyResponse.success());
         assertEquals("11/11/2026 14:30:00", legacyResponse.dateTime());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void setFiscalizacionModeOnlyAllowsPrinter277AndPublishesStaInf() {
+        assertThrows(AccessDeniedException.class, () -> service.setFiscalizacionMode(1L, true));
+        verify(mqttService, never()).publish(anyString(), anyString());
+
+        assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0001277"));
+        assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0000278"));
+        assertFalse(ToolsMqttService.isSpecialPrinter277(null));
+        assertTrue(ToolsMqttService.isSpecialPrinter277("GRA0000277"));
+
+        Printer printer277 = new Printer();
+        printer277.setMacAddress("F4:12:FA:CE:CE:B8");
+        printer277.setFiscalSerial("GRA0000277");
+        when(repo.findById(277L)).thenReturn(Optional.of(printer277));
+
+        FiscalMqttResponseItem okItem = new FiscalMqttResponseItem("StaInf", 0, 0, null);
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
+        when(legacyClient.publishAndAwaitItem(eq(MAC), anyString(), any(Predicate.class), anyInt()))
+                .thenThrow(new LegacyBrokerTimeoutException("timeout"));
+
+        ToolsMqttSimpleResponse onResult = service.setFiscalizacionMode(277L, true);
+        assertTrue(onResult.success());
+        verify(mqttService).publish(
+                eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
+                eq("{\"cmd\":\"StaInf\",\"data\":{\"status\":\"siFiscaliza\"}}"));
+
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
+        ToolsMqttSimpleResponse offResult = service.setFiscalizacionMode(277L, false);
+        assertTrue(offResult.success());
+        verify(mqttService).publish(
+                eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
+                eq("{\"cmd\":\"StaInf\",\"data\":{\"status\":\"noFiscaliza\"}}"));
     }
 }

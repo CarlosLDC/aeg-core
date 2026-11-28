@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.aeg.core.mqtt.dto.ToolsFiscalizacionModeRequest;
 import com.aeg.core.mqtt.dto.ToolsFormasPagoReadResponse;
 import com.aeg.core.mqtt.dto.ToolsFormasPagoWriteRequest;
 import com.aeg.core.mqtt.dto.ToolsHeaderFooterReadResponse;
@@ -62,6 +63,13 @@ public class ToolsMqttController {
     @PostMapping("/reboot")
     public ResponseEntity<ToolsMqttSimpleResponse> reboot(@Valid @RequestBody ToolsPrinterRequest request) {
         return ResponseEntity.ok(toolsMqttService.rebootPrinter(request.printerId()));
+    }
+
+    @PostMapping("/fiscalizacion-mode")
+    public ResponseEntity<ToolsMqttSimpleResponse> fiscalizacionMode(
+            @Valid @RequestBody ToolsFiscalizacionModeRequest request) {
+        return ResponseEntity.ok(toolsMqttService.setFiscalizacionMode(
+                request.printerId(), request.enabled()));
     }
 
     @PostMapping("/reports-z/list")

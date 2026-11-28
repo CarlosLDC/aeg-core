@@ -48,6 +48,12 @@ public class ToolsMqttPayloadBuilder {
         return staInfPayload(ToolsMqttConstants.STA_VER_FEC_HOR);
     }
 
+    public String fiscalizacionModePayload(boolean enabled) {
+        return staInfPayload(enabled
+                ? ToolsMqttConstants.STA_SI_FISCALIZA
+                : ToolsMqttConstants.STA_NO_FISCALIZA);
+    }
+
     public String wifiConnectPayload(String ssid, String password) {
         return writeJson(java.util.Map.of(
                 "cmd", ToolsMqttConstants.CMD_WIFI_CONF,
