@@ -37,7 +37,9 @@ import com.aeg.core.mqtt.dto.ToolsWifiNetworkDto;
 import com.aeg.core.mqtt.dto.ToolsWifiScanResponse;
 import com.aeg.core.printer.Printer;
 import com.aeg.core.printer.PrinterRepository;
+import com.aeg.core.security.Role;
 import com.aeg.core.security.SecurityScopeService;
+import com.aeg.core.security.User;
 import com.aeg.core.servicecenter.ResourceNotFoundException;
 
 import lombok.RequiredArgsConstructor;
@@ -124,6 +126,7 @@ public class ToolsMqttService {
             throw new AccessDeniedException(
                     "Esta operación solo está disponible para la impresora 277.");
         }
+        assertAdminOrPrinterDistributor(printer);
         PrinterContext ctx = toPrinterContext(printer);
         try {
             FiscalMqttResponseItem response = executeOnAnyBroker(
@@ -149,6 +152,21 @@ public class ToolsMqttService {
             return false;
         }
         return SPECIAL_PRINTER_277_PATTERN.matcher(fiscalSerial.trim()).matches();
+    }
+
+    private void assertAdminOrPrinterDistributor(Printer printer) {
+        if (securityScope.isAdmin()) {
+            return;
+        }
+        User currentUser = securityScope.currentUser();
+        if (currentUser != null
+                && Role.isDistributorScoped(currentUser.getRole())
+                && currentUser.getDistributorId() != null
+                && currentUser.getDistributorId().equals(printer.getDistributorId())) {
+            return;
+        }
+        throw new AccessDeniedException(
+                "Solo el administrador o el distribuidor de esta impresora puede ejecutar esta operación.");
     }
 
     public ToolsReportZResponse listReportZ(Long printerId) {

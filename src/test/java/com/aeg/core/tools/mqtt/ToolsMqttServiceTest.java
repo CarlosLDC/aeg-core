@@ -38,9 +38,12 @@ import com.aeg.core.mqtt.dto.ToolsMqttStatusResponse;
 import com.aeg.core.mqtt.dto.ToolsReportZResponse;
 import com.aeg.core.mqtt.dto.ToolsReprintResponse;
 import com.aeg.core.mqtt.dto.ToolsWifiScanResponse;
+import com.aeg.core.distributor.Distributor;
 import com.aeg.core.printer.Printer;
 import com.aeg.core.printer.PrinterRepository;
+import com.aeg.core.security.Role;
 import com.aeg.core.security.SecurityScopeService;
+import com.aeg.core.security.User;
 import com.aeg.core.tools.mqtt.BrokerMigrationLegacyClient.LegacyBrokerTimeoutException;
 import com.aeg.core.tools.mqtt.BrokerMigrationLegacyClient.LegacyTextChunksState;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -58,6 +61,7 @@ class ToolsMqttServiceTest {
     private FiscalMqttSyncResponseAwaiter awaiter;
     private MqttService mqttService;
     private ToolsMqttSettings settings;
+    private ToolsMqttPayloadBuilder payloadBuilder;
     private ToolsMqttService service;
     private ToolsTestDocumentsService testDocumentsService;
 
@@ -73,7 +77,7 @@ class ToolsMqttServiceTest {
         legacyClient = mock(BrokerMigrationLegacyClient.class);
         awaiter = mock(FiscalMqttSyncResponseAwaiter.class);
         mqttService = mock(MqttService.class);
-        ToolsMqttPayloadBuilder payloadBuilder = new ToolsMqttPayloadBuilder(objectMapper);
+        payloadBuilder = new ToolsMqttPayloadBuilder(objectMapper);
         ToolsMqttResponseParser responseParser = new ToolsMqttResponseParser(objectMapper);
         settings = mock(ToolsMqttSettings.class);
         when(settings.statusTimeoutSeconds()).thenReturn(2);
@@ -296,7 +300,11 @@ class ToolsMqttServiceTest {
         Printer printer277 = new Printer();
         printer277.setMacAddress("F4:12:FA:CE:CE:B8");
         printer277.setFiscalSerial("GRA0000277");
+        Distributor distributor = new Distributor();
+        distributor.setId(42L);
+        printer277.setDistributor(distributor);
         when(repo.findById(277L)).thenReturn(Optional.of(printer277));
+        when(securityScope.isAdmin()).thenReturn(true);
 
         FiscalMqttResponseItem okItem = new FiscalMqttResponseItem("StaInf", 0, 0, null);
         when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
@@ -307,13 +315,49 @@ class ToolsMqttServiceTest {
         assertTrue(onResult.success());
         verify(mqttService).publish(
                 eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
-                eq("{\"cmd\":\"StaInf\",\"data\":{\"status\":\"siFiscaliza\"}}"));
+                eq(payloadBuilder.fiscalizacionModePayload(true)));
 
         when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
         ToolsMqttSimpleResponse offResult = service.setFiscalizacionMode(277L, false);
         assertTrue(offResult.success());
         verify(mqttService).publish(
                 eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
-                eq("{\"cmd\":\"StaInf\",\"data\":{\"status\":\"noFiscaliza\"}}"));
+                eq(payloadBuilder.fiscalizacionModePayload(false)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void setFiscalizacionModeAllowsOwningDistributorAndRejectsOtherRoles() {
+        Printer printer277 = new Printer();
+        printer277.setMacAddress("F4:12:FA:CE:CE:B8");
+        printer277.setFiscalSerial("GRA0000277");
+        Distributor distributor = new Distributor();
+        distributor.setId(42L);
+        printer277.setDistributor(distributor);
+        when(repo.findById(277L)).thenReturn(Optional.of(printer277));
+        when(securityScope.isAdmin()).thenReturn(false);
+
+        User technician = User.builder().role(Role.TECHNICIAN).branchId(10L).build();
+        when(securityScope.currentUser()).thenReturn(technician);
+        assertThrows(AccessDeniedException.class, () -> service.setFiscalizacionMode(277L, true));
+        verify(mqttService, never()).publish(anyString(), anyString());
+
+        User otherDistributor = User.builder().role(Role.DISTRIBUTOR).distributorId(99L).build();
+        when(securityScope.currentUser()).thenReturn(otherDistributor);
+        assertThrows(AccessDeniedException.class, () -> service.setFiscalizacionMode(277L, true));
+        verify(mqttService, never()).publish(anyString(), anyString());
+
+        User owningDistributor = User.builder().role(Role.DISTRIBUTOR).distributorId(42L).build();
+        when(securityScope.currentUser()).thenReturn(owningDistributor);
+        FiscalMqttResponseItem okItem = new FiscalMqttResponseItem("StaInf", 0, 0, null);
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
+        when(legacyClient.publishAndAwaitItem(eq(MAC), anyString(), any(Predicate.class), anyInt()))
+                .thenThrow(new LegacyBrokerTimeoutException("timeout"));
+
+        ToolsMqttSimpleResponse result = service.setFiscalizacionMode(277L, true);
+        assertTrue(result.success());
+        verify(mqttService).publish(
+                eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
+                eq(payloadBuilder.fiscalizacionModePayload(true)));
     }
 }
