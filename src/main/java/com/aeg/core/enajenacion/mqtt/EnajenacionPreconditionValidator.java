@@ -23,6 +23,20 @@ public class EnajenacionPreconditionValidator {
     public EnajenacionContext validateAndBuildContext(String ptrReg, String topicMac, String payloadMac) {
         Printer printer = printerRepository.findEnajenacionCandidateByFiscalSerial(ptrReg)
                 .orElseThrow(() -> new EnajenacionProtocolException("Printer not found for ptrReg " + ptrReg));
+        return validateAndBuildContext(printer, topicMac, payloadMac);
+    }
+
+    public EnajenacionContext validateAndBuildContextByPrinterId(Long printerId) {
+        Printer printer = printerRepository.findEnajenacionCandidateById(printerId)
+                .orElseThrow(() -> new EnajenacionProtocolException("Impresora no encontrada."));
+        if (printer.getMacAddress() == null || printer.getMacAddress().isBlank()) {
+            throw new EnajenacionProtocolException("La impresora no tiene dirección MAC registrada.");
+        }
+        String compactMac = MacAddressNormalizer.toCompactForm(printer.getMacAddress());
+        return validateAndBuildContext(printer, compactMac, printer.getMacAddress());
+    }
+
+    private EnajenacionContext validateAndBuildContext(Printer printer, String topicMac, String payloadMac) {
 
         if (printer.getStatus().isDisposed()) {
             throw new EnajenacionAlreadyCompletedException("Printer already enajenada");

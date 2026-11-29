@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.aeg.core.enajenacion.mqtt.EnajenacionAlreadyCompletedException;
+import com.aeg.core.enajenacion.mqtt.EnajenacionMqttOrchestrator;
 import com.aeg.core.enajenacion.mqtt.EnajenacionPreconditionValidator;
 import com.aeg.core.enajenacion.mqtt.EnajenacionProtocolException;
 import com.aeg.core.enajenacion.mqtt.EnajenacionSessionRegistry;
@@ -25,6 +26,7 @@ import com.aeg.core.mqtt.dto.EnajenacionActiveSessionResponse;
 import com.aeg.core.mqtt.dto.EnajenacionActivityEntryResponse;
 import com.aeg.core.mqtt.dto.EnajenacionActivityListResponse;
 import com.aeg.core.mqtt.dto.EnajenacionMqttPrecheckResponse;
+import com.aeg.core.mqtt.dto.EnajenacionRetryRequest;
 import com.aeg.core.mqtt.dto.EnajenacionTestInvoiceRequest;
 import com.aeg.core.mqtt.dto.EnajenacionTestInvoiceResponse;
 
@@ -42,6 +44,15 @@ public class EnajenacionMqttAdminController {
     private final EnajenacionActivityStore activityStore;
     private final EnajenacionSessionRegistry sessionRegistry;
     private final EnajenacionTestInvoiceService testInvoiceService;
+    private final EnajenacionMqttOrchestrator orchestrator;
+
+    @PostMapping("/retry")
+    public ResponseEntity<EnajenacionActiveSessionResponse> retry(
+            @Valid @RequestBody EnajenacionRetryRequest request) {
+        var session = orchestrator.startManualRetry(request.printerId());
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(EnajenacionActiveSessionResponse.from(session));
+    }
 
     @PostMapping("/test-invoice")
     public ResponseEntity<EnajenacionTestInvoiceResponse> sendTestInvoice(

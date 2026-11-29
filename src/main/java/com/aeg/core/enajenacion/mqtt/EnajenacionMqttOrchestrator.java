@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.TaskScheduler;
@@ -25,6 +26,8 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @Slf4j
 public class EnajenacionMqttOrchestrator {
+
+    private static final Pattern FISCAL_SERIAL_DATA_PATTERN = Pattern.compile("^[A-Za-z0-9-]+$");
 
     private final EnajenacionPreconditionValidator preconditionValidator;
     private final EnajenacionSessionRegistry sessionRegistry;
@@ -61,6 +64,39 @@ public class EnajenacionMqttOrchestrator {
         this.taskScheduler = taskScheduler;
         this.sseNotifier = sseNotifier;
         this.activityRecorder = activityRecorder;
+    }
+
+    public EnajenacionSession startManualRetry(Long printerId) {
+        if (!settings.enabled()) {
+            throw new EnajenacionProtocolException("La enajenación MQTT no está habilitada en el servidor.");
+        }
+        EnajenacionContext context;
+        try {
+            context = preconditionValidator.validateAndBuildContextByPrinterId(printerId);
+        } catch (EnajenacionAlreadyCompletedException ex) {
+            throw new EnajenacionProtocolException("La impresora ya está enajenada.");
+        }
+        String compactMac = MacAddressNormalizer.toCompactForm(context.macAddress());
+        if (sessionRegistry.hasActiveSession(compactMac)) {
+            sessionRegistry.find(compactMac).ifPresent(this::abandonSessionForRestart);
+        }
+        EnajenacionSession session = new EnajenacionSession(compactMac, printerId, context);
+        session.setEncryptionKey(com.aeg.core.printer.PrinterEncryptionKeyGenerator.generateKey(
+                context.fiscalSerial(), context.macAddress()));
+        sessionRegistry.register(session);
+        activityRecorder.recordSessionEvent(
+                session,
+                EnajenacionActivityResult.RECEIVED,
+                "Reintento manual de enajenación iniciado por administrador",
+                EnajenacionSessionState.VALIDATED);
+        log.info(
+                "Manual enajenacion retry started printerId={} ptrReg={} mac={}",
+                printerId,
+                context.fiscalSerial(),
+                compactMac);
+        PublishedMqttCommand dnfCommand = publishDnf(session);
+        sseNotifier.notifySessionStarted(session, dnfCommand.topic(), dnfCommand.payload());
+        return session;
     }
 
     public void handleInbound(String topic, String payload) {
@@ -384,10 +420,21 @@ public class EnajenacionMqttOrchestrator {
         return switch (session.state()) {
             case FISCAL_RIF_SENT -> !EnajenacionConstants.CMD_FISCAL_AEG.equalsIgnoreCase(cmd);
             case HEADER_SENT, CONFIG_SENT -> !EnajenacionConstants.CMD_W_FILE_SPIFF.equalsIgnoreCase(cmd);
-            case REG_STATUS_SENT -> !EnajenacionConstants.CMD_STA_INF.equalsIgnoreCase(cmd);
+            case REG_STATUS_SENT -> !EnajenacionConstants.CMD_STA_INF.equalsIgnoreCase(cmd)
+                    || isUnrelatedStaInfResponse(item);
             case REPORT_Z_SENT -> !EnajenacionConstants.CMD_GEN_IMP_REP_Z.equalsIgnoreCase(cmd);
             default -> true;
         };
+    }
+
+    private static boolean isUnrelatedStaInfResponse(FiscalMqttResponseItem item) {
+        if (item.code() == null || item.code() != 0) {
+            return false;
+        }
+        if (item.dataS() == null || item.dataS().isBlank()) {
+            return false;
+        }
+        return !FISCAL_SERIAL_DATA_PATTERN.matcher(item.dataS().trim()).matches();
     }
 
     private static boolean looksLikeComandoCommandArray(List<FiscalMqttResponseItem> items) {

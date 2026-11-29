@@ -20,6 +20,15 @@ public interface PrinterRepository extends JpaRepository<Printer, Long> {
             WHERE UPPER(p.fiscalSerial) = UPPER(:fiscalSerial)
             """)
     Optional<Printer> findEnajenacionCandidateByFiscalSerial(@Param("fiscalSerial") String fiscalSerial);
+
+    @Query("""
+            SELECT p FROM Printer p
+            LEFT JOIN FETCH p.client c
+            LEFT JOIN FETCH c.branch b
+            LEFT JOIN FETCH b.company
+            WHERE p.id = :id
+            """)
+    Optional<Printer> findEnajenacionCandidateById(@Param("id") Long id);
     boolean existsByClient_Id(Long clientId);
 
     @Query("""

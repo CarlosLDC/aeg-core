@@ -545,4 +545,101 @@ class EnajenacionMqttOrchestratorTest {
         EnajenacionSession session = registry.find(MAC).orElseThrow();
         assertThat(session.encryptionKey()).isEqualTo("482266916ca28364");
     }
+
+    @Test
+    void ignoresUnrelatedStaInfDateResponseWhileAwaitingRegStatusAndAdvancesOnSerial() {
+        when(taskScheduler.schedule(any(Runnable.class), any(Instant.class)))
+                .thenReturn(mock(ScheduledFuture.class));
+
+        EnajenacionContext context = new EnajenacionContext(
+                "GRA0000165",
+                "20:6E:F1:88:4C:68",
+                1L,
+                "J-12345678-9",
+                "ACME",
+                "CONTRIBUYENTE ORDINARIO",
+                "Address",
+                "Line 2",
+                "Caracas, DC",
+                java.util.List.of("Address", "Line 2", "Caracas, DC", "CONTRIBUYENTE ORDINARIO"),
+                java.util.List.of());
+        EnajenacionSession session = new EnajenacionSession(MAC, 1L, context);
+        registry.register(session);
+        session.setState(EnajenacionSessionState.REG_STATUS_SENT);
+        session.setAwaiting(EnajenacionAwaitingKind.OBJECT);
+
+        orchestrator.handleInbound(RESPUESTA, "{\"cmd\":\"StaInf\",\"code\":0,\"dataS\":\"29/11/2026 16:16:32\"}");
+
+        assertThat(registry.find(MAC)).isPresent();
+        assertThat(registry.find(MAC).orElseThrow().state()).isEqualTo(EnajenacionSessionState.REG_STATUS_SENT);
+        assertThat(activityStore.recent(20, MAC))
+                .anyMatch(entry -> entry.result() == EnajenacionActivityResult.IGNORED
+                        && entry.detail() != null
+                        && entry.detail().contains("Mismatched object response cmd=StaInf"));
+
+        orchestrator.handleInbound(RESPUESTA, "{\"cmd\":\"StaInf\",\"code\":0,\"dataS\":\"GRA0000165\"}");
+
+        assertThat(registry.find(MAC)).isPresent();
+        assertThat(registry.find(MAC).orElseThrow().state()).isEqualTo(EnajenacionSessionState.INVOICE_SENT);
+    }
+
+    @Test
+    void failsSessionWhenStaInfReturnsDifferentFiscalSerial() {
+        EnajenacionContext context = new EnajenacionContext(
+                "GRA0000165",
+                "20:6E:F1:88:4C:68",
+                1L,
+                "J-12345678-9",
+                "ACME",
+                "CONTRIBUYENTE ORDINARIO",
+                "Address",
+                "Line 2",
+                "Caracas, DC",
+                java.util.List.of("Address", "Line 2", "Caracas, DC", "CONTRIBUYENTE ORDINARIO"),
+                java.util.List.of());
+        EnajenacionSession session = new EnajenacionSession(MAC, 1L, context);
+        registry.register(session);
+        session.setState(EnajenacionSessionState.REG_STATUS_SENT);
+        session.setAwaiting(EnajenacionAwaitingKind.OBJECT);
+
+        orchestrator.handleInbound(RESPUESTA, "{\"cmd\":\"StaInf\",\"code\":0,\"dataS\":\"WRONG0001\"}");
+
+        assertThat(registry.find(MAC)).isEmpty();
+        assertThat(session.state()).isEqualTo(EnajenacionSessionState.FAILED);
+        assertThat(session.lastError()).contains("StaInf dataS mismatch");
+    }
+
+    @Test
+    void startManualRetryCreatesSessionPublishesDnfAndReplacesPreviousSession() {
+        when(taskScheduler.schedule(any(Runnable.class), any(Instant.class)))
+                .thenReturn(mock(ScheduledFuture.class));
+
+        EnajenacionContext context = new EnajenacionContext(
+                "GRA0000165",
+                "20:6E:F1:88:4C:68",
+                1L,
+                "J-12345678-9",
+                "ACME",
+                "CONTRIBUYENTE ORDINARIO",
+                "Address",
+                "Line 2",
+                "Caracas, DC",
+                java.util.List.of("Address", "Line 2", "Caracas, DC", "CONTRIBUYENTE ORDINARIO"),
+                java.util.List.of());
+        when(preconditionValidator.validateAndBuildContextByPrinterId(42L)).thenReturn(context);
+
+        EnajenacionSession oldSession = new EnajenacionSession(MAC, 42L, context);
+        oldSession.setState(EnajenacionSessionState.REG_STATUS_SENT);
+        oldSession.setAwaiting(EnajenacionAwaitingKind.OBJECT);
+        registry.register(oldSession);
+
+        EnajenacionSession newSession = orchestrator.startManualRetry(42L);
+
+        assertThat(newSession).isNotSameAs(oldSession);
+        assertThat(newSession.printerId()).isEqualTo(42L);
+        assertThat(newSession.state()).isEqualTo(EnajenacionSessionState.DNF_SENT);
+        assertThat(registry.find(MAC)).contains(newSession);
+        verify(mqttService).publish(eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"), any(String.class));
+        verify(sseNotifier).notifySessionStarted(eq(newSession), eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"), any(String.class));
+    }
 }
