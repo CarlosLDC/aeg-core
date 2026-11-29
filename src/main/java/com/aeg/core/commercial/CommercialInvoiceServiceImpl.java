@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.aeg.core.branch.Branch;
+import com.aeg.core.commercial.dto.CommercialInvoiceCompleteRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceResponse;
 import com.aeg.core.company.Company;
@@ -97,6 +98,59 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
         applyRequest(invoice, request);
         FacturaComercial saved = facturaRepository.save(invoice);
         settleCreditPrintersIfPaid(saved);
+        return buildSingleResponse(saved);
+    }
+
+    @Override
+    public CommercialInvoiceResponse complete(Long id, CommercialInvoiceCompleteRequest request) {
+        FacturaComercial invoice = findEntityById(id);
+        if (request != null) {
+            if (request.getNumeroFactura() != null) {
+                String numeroFactura = trimToNull(request.getNumeroFactura());
+                if (numeroFactura != null
+                        && facturaRepository.existsByNumeroFacturaIgnoreCaseAndIdNot(numeroFactura, invoice.getId())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Ya existe una orden con el número " + numeroFactura + ".");
+                }
+                invoice.setNumeroFactura(numeroFactura);
+            }
+            if (request.getEmpresaId() != null) {
+                Company company = companyRepository.findById(request.getEmpresaId())
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Company not found with id: " + request.getEmpresaId()));
+                invoice.setCompany(company);
+                invoice.setDistributor(null);
+                invoice.setClient(null);
+                invoice.setClienteComercial(null);
+            }
+            if (request.getMontoTotal() != null) {
+                if (request.getMontoTotal().compareTo(BigDecimal.ZERO) < 0) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "El monto total no puede ser negativo.");
+                }
+                invoice.setMontoTotal(request.getMontoTotal());
+            }
+        }
+
+        if (trimToNull(invoice.getNumeroFactura()) == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El número de orden es obligatorio para completar la orden.");
+        }
+        if (invoice.getMontoTotal() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El monto total es obligatorio para completar la orden.");
+        }
+        if (invoice.getCompany() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "La empresa es obligatoria para completar la orden.");
+        }
+
+        FacturaComercial saved = facturaRepository.save(invoice);
         return buildSingleResponse(saved);
     }
 
@@ -363,6 +417,13 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
         return legacy != null ? legacy.getNombre() : null;
     }
 
+    static boolean isCompleted(FacturaComercial invoice) {
+        return invoice != null
+                && invoice.getCompany() != null
+                && trimToNull(invoice.getNumeroFactura()) != null
+                && invoice.getMontoTotal() != null;
+    }
+
     private static CommercialInvoiceResponse toResponse(
             FacturaComercial invoice,
             long paymentCount,
@@ -394,6 +455,7 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
                 .paymentCount(paymentCount)
                 .paidAmountTotal(safePaid)
                 .printerCount(printerCount)
+                .completada(isCompleted(invoice))
                 .build();
     }
 

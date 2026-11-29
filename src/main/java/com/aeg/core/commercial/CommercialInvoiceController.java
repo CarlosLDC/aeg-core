@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.aeg.core.commercial.dto.CommercialInvoiceCompleteRequest;
 import com.aeg.core.commercial.dto.CommercialInvoicePrintersRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceResponse;
@@ -50,6 +51,13 @@ public class CommercialInvoiceController {
             @PathVariable Long id,
             @Valid @RequestBody CommercialInvoiceRequest request) {
         return service.update(id, request);
+    }
+
+    @PostMapping("/{id}/complete")
+    public CommercialInvoiceResponse complete(
+            @PathVariable Long id,
+            @Valid @RequestBody CommercialInvoiceCompleteRequest request) {
+        return service.complete(id, request);
     }
 
     @PostMapping("/{id}/mark-paid")

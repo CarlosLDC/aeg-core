@@ -29,4 +29,5 @@ public class CommercialInvoiceResponse {
     private long paymentCount;
     private BigDecimal paidAmountTotal;
     private long printerCount;
+    private boolean completada;
 }

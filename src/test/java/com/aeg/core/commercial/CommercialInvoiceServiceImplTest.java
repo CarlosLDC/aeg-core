@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.aeg.core.commercial.dto.CommercialInvoiceCompleteRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceResponse;
 import com.aeg.core.company.Company;
@@ -80,7 +81,7 @@ class CommercialInvoiceServiceImplTest {
     }
 
     @Test
-    void create_withoutNumeroFactura_throwsResponseStatusException() {
+    void create_withoutNumeroFactura_succeedsAndMarksInvoiceIncomplete() {
         CommercialInvoiceRequest request = CommercialInvoiceRequest.builder()
                 .numeroFactura("   ")
                 .empresaId(7L)
@@ -88,9 +89,11 @@ class CommercialInvoiceServiceImplTest {
                 .estadoCobro("PAGADO")
                 .build();
 
-        assertThatThrownBy(() -> service.create(request))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("número de factura es obligatorio");
+        CommercialInvoiceResponse response = service.create(request);
+
+        assertThat(response.getNumeroFactura()).isNull();
+        assertThat(response.isCompletada()).isFalse();
+        verify(facturaRepository).save(any(FacturaComercial.class));
     }
 
     @Test
@@ -383,6 +386,82 @@ class CommercialInvoiceServiceImplTest {
 
         assertThat(res.getPrinterCount()).isEqualTo(1L);
         verify(printerRepository).assignFacturaComercialByPrinterIds(targetInvoice, Set.of(60L));
+    }
+
+    @Test
+    void create_derivesCompletadaFromCompanyNumeroAndMontoTotal() {
+        CommercialInvoiceRequest incompleteReq = CommercialInvoiceRequest.builder()
+                .empresaId(7L)
+                .modalidad("CONSIGNACION")
+                .estadoCobro("PENDIENTE_PAGO")
+                .build();
+        CommercialInvoiceResponse incomplete = service.create(incompleteReq);
+        assertThat(incomplete.isCompletada()).isFalse();
+
+        CommercialInvoiceRequest completeReq = CommercialInvoiceRequest.builder()
+                .numeroFactura("FAC-900")
+                .empresaId(7L)
+                .modalidad("VENTA")
+                .estadoCobro("PAGADO")
+                .montoTotal(new BigDecimal("1200.00"))
+                .build();
+        CommercialInvoiceResponse complete = service.create(completeReq);
+        assertThat(complete.isCompletada()).isTrue();
+    }
+
+    @Test
+    void complete_fillsMissingFieldsAndMarksInvoiceCompleted() {
+        Company company = companyRepository.findById(7L).orElseThrow();
+        FacturaComercial pending = invoiceWithId(30L, "PENDIENTE_PAGO");
+        pending.setCompany(company);
+        pending.setNumeroFactura(null);
+        pending.setMontoTotal(null);
+
+        when(facturaRepository.findById(30L)).thenReturn(Optional.of(pending));
+        when(facturaRepository.existsByNumeroFacturaIgnoreCaseAndIdNot("FAC-030", 30L)).thenReturn(false);
+        when(pagoRepository.countByFacturaComercial_Id(30L)).thenReturn(0L);
+        when(pagoRepository.findByFacturaComercial_Id(30L)).thenReturn(List.of());
+        when(printerRepository.countByFacturaComercial_Id(30L)).thenReturn(2L);
+
+        CommercialInvoiceCompleteRequest req = CommercialInvoiceCompleteRequest.builder()
+                .numeroFactura("FAC-030")
+                .montoTotal(new BigDecimal("850.50"))
+                .build();
+
+        CommercialInvoiceResponse response = service.complete(30L, req);
+
+        assertThat(response.isCompletada()).isTrue();
+        assertThat(response.getNumeroFactura()).isEqualTo("FAC-030");
+        assertThat(response.getMontoTotal()).isEqualByComparingTo("850.50");
+        verify(facturaRepository).save(pending);
+    }
+
+    @Test
+    void complete_rejectsMissingRequiredFieldsAndDuplicateNumber() {
+        Company company = companyRepository.findById(7L).orElseThrow();
+        FacturaComercial pending = invoiceWithId(31L, "PENDIENTE_PAGO");
+        pending.setCompany(company);
+        pending.setNumeroFactura(null);
+        pending.setMontoTotal(null);
+
+        when(facturaRepository.findById(31L)).thenReturn(Optional.of(pending));
+
+        assertThatThrownBy(() -> service.complete(31L, CommercialInvoiceCompleteRequest.builder()
+                .numeroFactura("FAC-031")
+                .build()))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+
+        when(facturaRepository.existsByNumeroFacturaIgnoreCaseAndIdNot("FAC-DUP", 31L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.complete(31L, CommercialInvoiceCompleteRequest.builder()
+                .numeroFactura("FAC-DUP")
+                .montoTotal(new BigDecimal("100.00"))
+                .build()))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
     }
 
     private static FacturaComercial invoiceWithId(Long id, String estadoCobro) {
