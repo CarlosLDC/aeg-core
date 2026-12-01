@@ -55,7 +55,7 @@ public class ToolsMqttService {
     private static final String ERROR_MESSAGE =
             "No se pudo completar la operación MQTT con la impresora.";
     private static final Pattern SPECIAL_PRINTER_277_PATTERN =
-            Pattern.compile("^(?:[A-Z]+0*|0*)277$", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("^(?:[A-Z]+0*|0*)(?:277|148)$", Pattern.CASE_INSENSITIVE);
 
     private final PrinterRepository printerRepository;
     private final SecurityScopeService securityScope;
@@ -124,7 +124,7 @@ public class ToolsMqttService {
         Printer printer = loadPrinterInScope(printerId);
         if (!isSpecialPrinter277(printer.getFiscalSerial())) {
             throw new AccessDeniedException(
-                    "Esta operación solo está disponible para la impresora 277.");
+                    "Esta operación solo está disponible para las impresoras habilitadas (277 y 148).");
         }
         assertAdminOrPrinterDistributor(printer);
         PrinterContext ctx = toPrinterContext(printer);

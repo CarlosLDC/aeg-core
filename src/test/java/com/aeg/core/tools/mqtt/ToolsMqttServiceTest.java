@@ -294,8 +294,12 @@ class ToolsMqttServiceTest {
 
         assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0001277"));
         assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0000278"));
+        assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0001148"));
+        assertFalse(ToolsMqttService.isSpecialPrinter277("GRA0001480"));
         assertFalse(ToolsMqttService.isSpecialPrinter277(null));
         assertTrue(ToolsMqttService.isSpecialPrinter277("GRA0000277"));
+        assertTrue(ToolsMqttService.isSpecialPrinter277("GRA0000148"));
+        assertTrue(ToolsMqttService.isSpecialPrinter277("148"));
 
         Printer printer277 = new Printer();
         printer277.setMacAddress("F4:12:FA:CE:CE:B8");
@@ -359,5 +363,18 @@ class ToolsMqttServiceTest {
         verify(mqttService).publish(
                 eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
                 eq(payloadBuilder.fiscalizacionModePayload(true)));
+
+        Printer printer148 = new Printer();
+        printer148.setMacAddress("F4:12:FA:CE:CE:B8");
+        printer148.setFiscalSerial("GRA0000148");
+        printer148.setDistributor(distributor);
+        when(repo.findById(148L)).thenReturn(Optional.of(printer148));
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(okItem));
+
+        ToolsMqttSimpleResponse result148 = service.setFiscalizacionMode(148L, false);
+        assertTrue(result148.success());
+        verify(mqttService).publish(
+                eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
+                eq(payloadBuilder.fiscalizacionModePayload(false)));
     }
 }
