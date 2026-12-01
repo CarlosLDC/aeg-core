@@ -15,6 +15,7 @@ import com.aeg.core.mqtt.dto.ToolsFormasPagoItemDto;
 import com.aeg.core.mqtt.dto.ToolsMqttAdditionalInfoDto;
 import com.aeg.core.mqtt.dto.ToolsMqttStatusResponse;
 import com.aeg.core.mqtt.dto.ToolsReportZDataDto;
+import com.aeg.core.mqtt.dto.ToolsTaxModeReadResponse;
 import com.aeg.core.mqtt.dto.ToolsTransmitZResponse;
 import com.aeg.core.mqtt.dto.ToolsWifiNetworkDto;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -245,7 +246,54 @@ public class ToolsMqttResponseParser {
                 && !isWifiScanResponse(item)
                 && !isFormasPagoResponse(item)
                 && !isClockResponse(item)
+                && !isTaxModeResponse(item)
                 && !isHeaderFooterReadResponse(item);
+    }
+
+    public ToolsTaxModeReadResponse parseTaxMode(FiscalMqttResponseItem response) {
+        if (response.code() != null && response.code() != 0) {
+            throw new ToolsMqttOperationException(
+                    "Error de impresora al consultar modo de impuesto (code: " + response.code() + ")");
+        }
+        Integer flag = response.dataD();
+        if (flag == null || (flag != 0 && flag != 1)) {
+            throw new ToolsMqttOperationException(
+                    "La impresora no devolvió un modo de impuesto válido.");
+        }
+        List<Integer> rates = parseTaxRates(response.dataS());
+        return ToolsTaxModeReadResponse.ok(flag == 1, rates);
+    }
+
+    public void parseTaxModeWrite(FiscalMqttResponseItem response) {
+        if (response.code() != null && response.code() == 0) {
+            return;
+        }
+        String message = response.dataS() != null && !response.dataS().isBlank()
+                ? response.dataS()
+                : "Error al configurar modo de impuesto (code: " + response.code() + ")";
+        throw new ToolsMqttOperationException(message);
+    }
+
+    private List<Integer> parseTaxRates(String dataS) {
+        if (dataS == null || dataS.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(dataS);
+            if (!node.isArray()) {
+                return List.of();
+            }
+            List<Integer> rates = new ArrayList<>();
+            for (JsonNode element : node) {
+                if (!element.isNumber()) {
+                    return List.of();
+                }
+                rates.add(element.asInt());
+            }
+            return List.copyOf(rates);
+        } catch (Exception ex) {
+            return List.of();
+        }
     }
 
     public static boolean isStatusResponse(FiscalMqttResponseItem item) {
@@ -307,6 +355,16 @@ public class ToolsMqttResponseParser {
         return item.dataS() != null && isClockString(item.dataS());
     }
 
+    public static boolean isTaxModeResponse(FiscalMqttResponseItem item) {
+        if (item == null || !ToolsMqttConstants.CMD_STA_INF.equalsIgnoreCase(item.cmd())) {
+            return false;
+        }
+        if (item.dataS() == null || item.dataS().isBlank()) {
+            return false;
+        }
+        return isJsonArrayOfNumbers(item.dataS().trim());
+    }
+
     public static boolean isHeaderFooterReadResponse(FiscalMqttResponseItem item) {
         if (item == null || !ToolsMqttConstants.CMD_STA_INF.equalsIgnoreCase(item.cmd())) {
             return false;
@@ -318,7 +376,8 @@ public class ToolsMqttResponseParser {
                 || isWifiScanResponse(item)
                 || isFormasPagoResponse(item)
                 || isLastTransmittedZResponse(item)
-                || isClockResponse(item)) {
+                || isClockResponse(item)
+                || isTaxModeResponse(item)) {
             return false;
         }
         String trimmed = item.dataS().trim();
@@ -391,6 +450,23 @@ public class ToolsMqttResponseParser {
             }
             for (JsonNode element : node) {
                 if (!element.isTextual()) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static boolean isJsonArrayOfNumbers(String value) {
+        try {
+            JsonNode node = JSON.readTree(value);
+            if (!node.isArray() || node.isEmpty()) {
+                return false;
+            }
+            for (JsonNode element : node) {
+                if (!element.isNumber()) {
                     return false;
                 }
             }

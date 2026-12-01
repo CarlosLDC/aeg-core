@@ -11,6 +11,7 @@ public final class ToolsMqttConstants {
     // TODO(tools-report-x): pending dedicated MQTT command for preview WITHOUT print.
     // impRepX prints on generate; impFis:0 is not enough. Update reportXPayload when known.
     public static final String CMD_DESC_FP = "descFP";
+    public static final String CMD_SET_IMP_INC = "SetImpInc";
     public static final String CMD_W_FILE_SPIFF = "wFileSPIFF";
     public static final String CMD_PIE_TI_F = "pieTiF";
     public static final String CMD_REIM_REP = "reimRep";
@@ -32,6 +33,7 @@ public final class ToolsMqttConstants {
     public static final String STA_VER_FEC_HOR = "verFecHor";
     public static final String STA_NO_FISCALIZA = "noFiscaliza";
     public static final String STA_SI_FISCALIZA = "siFiscaliza";
+    public static final String STA_TASA_IMP_INCLUIDO = "tasaImpIncluido";
 
     public static final String SPIFF_ACCESS = "AeG-1968-2024";
     public static final String PARAM_FAC_SPIFF_FILE = "paramFacSPIFF.json";

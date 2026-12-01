@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.aeg.core.enajenacion.mqtt.dto.FiscalMqttResponseItem;
 import com.aeg.core.mqtt.dto.ToolsMqttStatusResponse;
+import com.aeg.core.mqtt.dto.ToolsTaxModeReadResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 class ToolsMqttResponseParserTest {
@@ -224,5 +227,44 @@ class ToolsMqttResponseParserTest {
                 ToolsMqttOperationException.class,
                 () -> parser.parseFiscalizacionModeResponse(errorItem, false));
         assertEquals("Comando rechazado", ex.getMessage());
+    }
+
+    @Test
+    void isTaxModeResponseAndParseTaxModeExtractFlagAndRates() {
+        FiscalMqttResponseItem included = new FiscalMqttResponseItem(
+                "StaInf", 0, 1, "[0,1600,800,3100,0]");
+
+        assertTrue(ToolsMqttResponseParser.isTaxModeResponse(included));
+        assertFalse(ToolsMqttResponseParser.isHeaderFooterReadResponse(included));
+        assertFalse(ToolsMqttResponseParser.isWifiScanResponse(included));
+        assertFalse(ToolsMqttResponseParser.isStatusResponse(included));
+
+        ToolsTaxModeReadResponse response = parser.parseTaxMode(included);
+        assertTrue(response.success());
+        assertEquals(Boolean.TRUE, response.taxIncluded());
+        assertEquals(List.of(0, 1600, 800, 3100, 0), response.rates());
+
+        FiscalMqttResponseItem excluded = new FiscalMqttResponseItem(
+                "StaInf", 0, 0, "[0,1600,800,3100,0]");
+        ToolsTaxModeReadResponse excludedResponse = parser.parseTaxMode(excluded);
+        assertEquals(Boolean.FALSE, excludedResponse.taxIncluded());
+    }
+
+    @Test
+    void parseTaxModeAndWriteHandleErrorsAndConfirmationMessages() {
+        assertThrows(ToolsMqttOperationException.class, () -> parser.parseTaxMode(
+                new FiscalMqttResponseItem("StaInf", 20, 0, "[0,1600,800,3100,0]")));
+        assertThrows(ToolsMqttOperationException.class, () -> parser.parseTaxMode(
+                new FiscalMqttResponseItem("StaInf", 0, 2, "[0,1600,800,3100,0]")));
+
+        parser.parseTaxModeWrite(new FiscalMqttResponseItem("SetImpInc", 0, 1, null));
+        parser.parseTaxModeWrite(new FiscalMqttResponseItem(
+                "SetImpInc", 0, 1, "Impuesto Incluido Activado"));
+
+        ToolsMqttOperationException ex = assertThrows(
+                ToolsMqttOperationException.class,
+                () -> parser.parseTaxModeWrite(new FiscalMqttResponseItem(
+                        "SetImpInc", 21, 0, "Valor SetImpInc debe ser 0 o 1")));
+        assertEquals("Valor SetImpInc debe ser 0 o 1", ex.getMessage());
     }
 }

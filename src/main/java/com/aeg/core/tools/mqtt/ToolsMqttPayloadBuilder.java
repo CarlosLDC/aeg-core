@@ -54,6 +54,16 @@ public class ToolsMqttPayloadBuilder {
                 : ToolsMqttConstants.STA_NO_FISCALIZA);
     }
 
+    public String taxModeReadPayload() {
+        return staInfPayload(ToolsMqttConstants.STA_TASA_IMP_INCLUIDO);
+    }
+
+    public String taxModeWritePayload(boolean taxIncluded) {
+        return writeJson(java.util.Map.of(
+                "cmd", ToolsMqttConstants.CMD_SET_IMP_INC,
+                "data", taxIncluded ? 1 : 0));
+    }
+
     public String wifiConnectPayload(String ssid, String password) {
         return writeJson(java.util.Map.of(
                 "cmd", ToolsMqttConstants.CMD_WIFI_CONF,

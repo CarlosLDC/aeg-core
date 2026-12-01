@@ -37,6 +37,7 @@ import com.aeg.core.mqtt.dto.ToolsMqttSimpleResponse;
 import com.aeg.core.mqtt.dto.ToolsMqttStatusResponse;
 import com.aeg.core.mqtt.dto.ToolsReportZResponse;
 import com.aeg.core.mqtt.dto.ToolsReprintResponse;
+import com.aeg.core.mqtt.dto.ToolsTaxModeReadResponse;
 import com.aeg.core.mqtt.dto.ToolsWifiScanResponse;
 import com.aeg.core.distributor.Distributor;
 import com.aeg.core.printer.Printer;
@@ -376,5 +377,37 @@ class ToolsMqttServiceTest {
         verify(mqttService).publish(
                 eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"),
                 eq(payloadBuilder.fiscalizacionModePayload(false)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void readAndWriteTaxModeWorkOnMainAndLegacyBrokers() {
+        FiscalMqttResponseItem readItem = new FiscalMqttResponseItem(
+                "StaInf", 0, 1, "[0,1600,800,3100,0]");
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(readItem));
+        when(legacyClient.publishAndAwaitItem(eq(MAC), anyString(), any(Predicate.class), anyInt()))
+                .thenThrow(new LegacyBrokerTimeoutException("timeout"));
+
+        ToolsTaxModeReadResponse readResponse = service.readTaxMode(1L);
+        assertTrue(readResponse.success());
+        assertEquals(Boolean.TRUE, readResponse.taxIncluded());
+        assertEquals(List.of(0, 1600, 800, 3100, 0), readResponse.rates());
+
+        FiscalMqttResponseItem writeOk = new FiscalMqttResponseItem(
+                "SetImpInc", 0, 0, "Impuesto Excluido Activado");
+        when(awaiter.register(eq(MAC), eq("SetImpInc"))).thenReturn(CompletableFuture.completedFuture(writeOk));
+        when(legacyClient.publishAndAwaitItem(eq(MAC), anyString(), eq("SetImpInc"), anyInt()))
+                .thenThrow(new LegacyBrokerTimeoutException("timeout"));
+
+        ToolsMqttSimpleResponse writeResponse = service.writeTaxMode(1L, false);
+        assertTrue(writeResponse.success());
+
+        FiscalMqttResponseItem writeError = new FiscalMqttResponseItem(
+                "SetImpInc", 21, 0, "Valor SetImpInc debe ser 0 o 1");
+        when(awaiter.register(eq(MAC), eq("SetImpInc"))).thenReturn(CompletableFuture.completedFuture(writeError));
+
+        ToolsMqttSimpleResponse failedResponse = service.writeTaxMode(1L, true);
+        assertFalse(failedResponse.success());
+        assertEquals("Valor SetImpInc debe ser 0 o 1", failedResponse.message());
     }
 }

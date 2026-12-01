@@ -86,4 +86,19 @@ class ToolsMqttPayloadBuilderTest {
         assertThat(offNode.path("cmd").asText()).isEqualTo("StaInf");
         assertThat(offNode.path("data").path("status").asText()).isEqualTo("noFiscaliza");
     }
+
+    @Test
+    void buildsTaxModeReadAndWritePayloads() throws Exception {
+        JsonNode read = new ObjectMapper().readTree(builder.taxModeReadPayload());
+        assertThat(read.path("cmd").asText()).isEqualTo("StaInf");
+        assertThat(read.path("data").path("status").asText()).isEqualTo("tasaImpIncluido");
+
+        JsonNode enable = new ObjectMapper().readTree(builder.taxModeWritePayload(true));
+        assertThat(enable.path("cmd").asText()).isEqualTo("SetImpInc");
+        assertThat(enable.path("data").asInt()).isEqualTo(1);
+
+        JsonNode disable = new ObjectMapper().readTree(builder.taxModeWritePayload(false));
+        assertThat(disable.path("cmd").asText()).isEqualTo("SetImpInc");
+        assertThat(disable.path("data").asInt()).isZero();
+    }
 }

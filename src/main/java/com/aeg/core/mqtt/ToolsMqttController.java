@@ -21,6 +21,8 @@ import com.aeg.core.mqtt.dto.ToolsReportZGetRequest;
 import com.aeg.core.mqtt.dto.ToolsReportZResponse;
 import com.aeg.core.mqtt.dto.ToolsReprintRequest;
 import com.aeg.core.mqtt.dto.ToolsReprintResponse;
+import com.aeg.core.mqtt.dto.ToolsTaxModeReadResponse;
+import com.aeg.core.mqtt.dto.ToolsTaxModeWriteRequest;
 import com.aeg.core.mqtt.dto.ToolsTransmitZResponse;
 import com.aeg.core.mqtt.dto.ToolsWifiConnectRequest;
 import com.aeg.core.mqtt.dto.ToolsWifiScanResponse;
@@ -46,6 +48,19 @@ public class ToolsMqttController {
     @PostMapping("/clock")
     public ResponseEntity<ToolsMqttClockResponse> clock(@Valid @RequestBody ToolsPrinterRequest request) {
         return ResponseEntity.ok(toolsMqttService.readClock(request.printerId()));
+    }
+
+    @PostMapping("/tax-mode/read")
+    public ResponseEntity<ToolsTaxModeReadResponse> taxModeRead(
+            @Valid @RequestBody ToolsPrinterRequest request) {
+        return ResponseEntity.ok(toolsMqttService.readTaxMode(request.printerId()));
+    }
+
+    @PostMapping("/tax-mode/write")
+    public ResponseEntity<ToolsMqttSimpleResponse> taxModeWrite(
+            @Valid @RequestBody ToolsTaxModeWriteRequest request) {
+        return ResponseEntity.ok(toolsMqttService.writeTaxMode(
+                request.printerId(), request.taxIncluded()));
     }
 
     @PostMapping("/wifi/scan")

@@ -32,6 +32,7 @@ import com.aeg.core.mqtt.dto.ToolsReportXResponse;
 import com.aeg.core.mqtt.dto.ToolsReportZDataDto;
 import com.aeg.core.mqtt.dto.ToolsReportZResponse;
 import com.aeg.core.mqtt.dto.ToolsReprintResponse;
+import com.aeg.core.mqtt.dto.ToolsTaxModeReadResponse;
 import com.aeg.core.mqtt.dto.ToolsTransmitZResponse;
 import com.aeg.core.mqtt.dto.ToolsWifiNetworkDto;
 import com.aeg.core.mqtt.dto.ToolsWifiScanResponse;
@@ -83,6 +84,31 @@ public class ToolsMqttService {
                 ToolsMqttResponseParser::isClockResponse,
                 settings.statusTimeoutSeconds());
         return ToolsMqttClockResponse.ok(responseParser.parseClock(response));
+    }
+
+    public ToolsTaxModeReadResponse readTaxMode(Long printerId) {
+        FiscalMqttResponseItem response = publishAndAwaitMatcher(
+                printerId,
+                payloadBuilder.taxModeReadPayload(),
+                ToolsMqttResponseParser::isTaxModeResponse,
+                settings.defaultTimeoutSeconds());
+        return responseParser.parseTaxMode(response);
+    }
+
+    public ToolsMqttSimpleResponse writeTaxMode(Long printerId, boolean taxIncluded) {
+        try {
+            FiscalMqttResponseItem response = publishAndAwait(
+                    printerId,
+                    payloadBuilder.taxModeWritePayload(taxIncluded),
+                    ToolsMqttConstants.CMD_SET_IMP_INC,
+                    settings.defaultTimeoutSeconds());
+            responseParser.parseTaxModeWrite(response);
+            return ToolsMqttSimpleResponse.ok(taxIncluded
+                    ? "Impuesto incluido activado."
+                    : "Impuesto excluido activado.");
+        } catch (ToolsMqttOperationException ex) {
+            return ToolsMqttSimpleResponse.error(ex.getMessage());
+        }
     }
 
     public ToolsWifiScanResponse scanWifi(Long printerId) {
