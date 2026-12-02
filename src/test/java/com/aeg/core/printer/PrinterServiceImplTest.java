@@ -489,11 +489,8 @@ class PrinterServiceImplTest {
     }
 
     @Test
-    void assignBatch_financeCreatesSinglePaidOrderAndPaymentForMultiplePrinters() throws Exception {
-        User finance = new User();
-        finance.setId(2L);
-        finance.setRole(Role.FINANCE);
-        when(securityScope.currentUser()).thenReturn(finance);
+    void assignBatch_adminCreatesSinglePaidOrderAndPaymentForMultiplePrinters() throws Exception {
+        when(securityScope.currentUser()).thenReturn(adminUser());
 
         Company company = new Company();
         company.setId(7L);

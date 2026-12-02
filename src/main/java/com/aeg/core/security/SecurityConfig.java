@@ -63,7 +63,7 @@ public class SecurityConfig {
 	};
 
 	private static final String[] PRINTER_ASSIGN_ROLES = {
-			"ADMIN", "FINANCE", "SUPPORT"
+			"ADMIN", "SUPPORT"
 	};
 
 	private final JwtAuthenticationFilter jwtAuthFilter;
