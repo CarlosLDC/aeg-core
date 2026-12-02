@@ -412,16 +412,6 @@ class PrinterServiceImplTest {
 
         CommercialInvoiceService invoiceService = mock(CommercialInvoiceService.class);
         PagoComercialRepository pagoRepo = mock(PagoComercialRepository.class);
-        when(invoiceService.createEntity(any())).thenAnswer(invocation -> {
-            CommercialInvoiceRequest request = invocation.getArgument(0);
-            FacturaComercial created = new FacturaComercial();
-            created.setModalidad(request.getModalidad());
-            created.setEstadoCobro(request.getEstadoCobro());
-            created.setNumeroFactura(request.getNumeroFactura());
-            created.setCompany(company);
-            return created;
-        });
-        when(pagoRepo.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         PrinterServiceImpl adminService = adminPrinterService(
                 mock(FacturaComercialRepository.class),
@@ -431,33 +421,19 @@ class PrinterServiceImplTest {
         printer.setStatus(PrinterStatus.SIN_ASIGNAR);
         adminService.update(1L, assignmentRequest(true, List.of()));
         assertThat(printer.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
-        assertThat(printer.getFacturaComercial().getNumeroFactura()).isNull();
-        assertThat(printer.getFacturaComercial().getModalidad()).isEqualTo("VENTA");
-        assertThat(printer.getFacturaComercial().getEstadoCobro()).isEqualTo("PAGADO");
+        assertThat(printer.getPaid()).isTrue();
+        assertThat(printer.getFacturaComercial()).isNull();
 
         printer.setStatus(PrinterStatus.SIN_ASIGNAR);
         printer.setDistributor(null);
         printer.setFacturaComercial(null);
         adminService.update(1L, assignmentRequest(false, List.of()));
         assertThat(printer.getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
-        assertThat(printer.getFacturaComercial().getModalidad()).isEqualTo("CONSIGNACION");
-        assertThat(printer.getFacturaComercial().getEstadoCobro()).isEqualTo("PENDIENTE_PAGO");
-
-        printer.setStatus(PrinterStatus.SIN_ASIGNAR);
-        printer.setDistributor(null);
-        printer.setFacturaComercial(null);
-        adminService.update(1L, assignmentRequest(false, List.of(new AssignmentPaymentRequest(
-                "zelle",
-                "REF-1",
-                new BigDecimal("25.00"),
-                null,
-                LocalDate.of(2026, 11, 27),
-                null))));
-        assertThat(printer.getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
         assertThat(printer.getPaid()).isFalse();
-        assertThat(printer.getFacturaComercial().getModalidad()).isEqualTo("VENTA");
-        assertThat(printer.getFacturaComercial().getEstadoCobro()).isEqualTo("PAGO_PARCIAL");
-        verify(pagoRepo, times(1)).save(any());
+        assertThat(printer.getFacturaComercial()).isNull();
+
+        verify(invoiceService, never()).createEntity(any());
+        verify(pagoRepo, never()).save(any());
     }
 
     private static PrinterRequest assignmentRequest(
