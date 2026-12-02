@@ -99,6 +99,45 @@ public class EnajenacionMqttOrchestrator {
         return session;
     }
 
+    public boolean hasActiveSession(Long printerId, String macAddress) {
+        return findActiveSessionForPrinter(printerId, macAddress).isPresent();
+    }
+
+    public boolean cancelActiveSession(Long printerId, String macAddress, String reason) {
+        Optional<EnajenacionSession> found = findActiveSessionForPrinter(printerId, macAddress);
+        if (found.isEmpty()) {
+            return false;
+        }
+        EnajenacionSession session = found.get();
+        synchronized (session) {
+            if (session.isTerminal()) {
+                return false;
+            }
+            String effectiveReason = (reason != null && !reason.isBlank())
+                    ? reason.trim()
+                    : "Enajenación detenida manualmente";
+            failSession(session, effectiveReason);
+            return true;
+        }
+    }
+
+    private Optional<EnajenacionSession> findActiveSessionForPrinter(Long printerId, String macAddress) {
+        if (macAddress != null && !macAddress.isBlank()) {
+            String compactMac = MacAddressNormalizer.toCompactForm(macAddress);
+            Optional<EnajenacionSession> byMac = sessionRegistry.find(compactMac)
+                    .filter(session -> !session.isTerminal());
+            if (byMac.isPresent()) {
+                return byMac;
+            }
+        }
+        if (printerId == null) {
+            return Optional.empty();
+        }
+        return sessionRegistry.listActive().stream()
+                .filter(session -> printerId.equals(session.printerId()))
+                .findFirst();
+    }
+
     public void handleInbound(String topic, String payload) {
         handleInboundWithOutcome(topic, payload);
     }

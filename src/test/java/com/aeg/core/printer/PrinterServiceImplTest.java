@@ -28,6 +28,7 @@ import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
 import com.aeg.core.company.Company;
 import com.aeg.core.distributor.Distributor;
 import com.aeg.core.distributor.DistributorRepository;
+import com.aeg.core.enajenacion.mqtt.EnajenacionMqttOrchestrator;
 import com.aeg.core.firmware.FirmwareRepository;
 import com.aeg.core.inspection.AnnualInspectionRepository;
 import com.aeg.core.organization.OrganizationCapabilityService;
@@ -630,6 +631,130 @@ class PrinterServiceImplTest {
         assertThat(p1.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
         assertThat(p1.getPaid()).isTrue();
         verify(invoiceService, never()).createEntity(any());
+    }
+
+    @Test
+    void stopEnajenacion_clearsPendingTicketAndCancelsActiveSessionForDistributor() {
+        EnajenacionMqttOrchestrator orchestrator = mock(EnajenacionMqttOrchestrator.class);
+        PrinterServiceImpl svc = serviceWithOrchestrator(orchestrator);
+
+        var client = new com.aeg.core.client.Client();
+        client.setId(44L);
+        printer.setStatus(PrinterStatus.ASIGNADA);
+        printer.setPaid(true);
+        printer.setMacAddress("20:6E:F1:88:4C:68");
+        printer.setClient(client);
+        printer.setHeader(new PrinterTicketSection(List.of("LINEA 1")));
+        printer.setTrailer(new PrinterTicketSection(List.of("GRACIAS")));
+        printer.setInstallationDate(java.time.OffsetDateTime.now());
+
+        when(orchestrator.hasActiveSession(1L, "20:6E:F1:88:4C:68")).thenReturn(true);
+
+        PrinterResponse response = svc.stopEnajenacion(1L);
+
+        assertThat(response.status()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(response.paid()).isTrue();
+        assertThat(response.clientId()).isNull();
+        assertThat(response.header()).isNull();
+        assertThat(response.trailer()).isNull();
+        assertThat(response.installationDate()).isNull();
+        assertThat(response.hasTicketConfig()).isFalse();
+        verify(orchestrator).cancelActiveSession(
+                1L,
+                "20:6E:F1:88:4C:68",
+                "Enajenación detenida manualmente desde el panel.");
+    }
+
+    @Test
+    void stopEnajenacion_revertsEnajenadaPrinterToAsignadaForAdmin() {
+        when(securityScope.currentUser()).thenReturn(adminUser());
+        EnajenacionMqttOrchestrator orchestrator = mock(EnajenacionMqttOrchestrator.class);
+        PrinterServiceImpl svc = serviceWithOrchestrator(orchestrator);
+
+        var client = new com.aeg.core.client.Client();
+        client.setId(44L);
+        printer.setStatus(PrinterStatus.ENAJENADA);
+        printer.setPaid(true);
+        printer.setClient(client);
+        printer.setHeader(new PrinterTicketSection(List.of("LINEA 1")));
+        printer.setTrailer(new PrinterTicketSection(List.of("GRACIAS")));
+        printer.setInstallationDate(java.time.OffsetDateTime.now());
+        printer.setEnajenacionAutorizada(true);
+        printer.setCreditInstallments(3);
+
+        PrinterResponse response = svc.stopEnajenacion(1L);
+
+        assertThat(response.status()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(response.paid()).isTrue();
+        assertThat(response.clientId()).isNull();
+        assertThat(response.header()).isNull();
+        assertThat(response.trailer()).isNull();
+        assertThat(response.installationDate()).isNull();
+        assertThat(printer.getEnajenacionAutorizada()).isFalse();
+        assertThat(printer.getCreditInstallments()).isNull();
+    }
+
+    @Test
+    void stopEnajenacion_rejectsDistributorRevertingAlreadyDisposedPrinter() {
+        printer.setStatus(PrinterStatus.ENAJENADA);
+        assertThatThrownBy(() -> service.stopEnajenacion(1L))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("Solo un administrador o soporte");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void stopEnajenacion_returnsUnpaidConsignmentToEnConsignacion() throws Exception {
+        when(securityScope.currentUser()).thenReturn(adminUser());
+        FacturaComercial unpaid = invoiceWithId(88L, "FAC-88", "CONSIGNACION", "POR_FACTURAR");
+        printer.setStatus(PrinterStatus.A_CREDITO);
+        printer.setPaid(false);
+        printer.setFacturaComercial(unpaid);
+        printer.setHeader(new PrinterTicketSection(List.of("LINEA 1")));
+
+        PrinterResponse response = service.stopEnajenacion(1L);
+
+        assertThat(response.status()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
+        assertThat(response.paid()).isFalse();
+        assertThat(response.clientId()).isNull();
+        assertThat(response.header()).isNull();
+        assertThat(printer.getFacturaComercial()).isSameAs(unpaid);
+    }
+
+    @Test
+    void stopEnajenacion_throwsWhenNoEnajenacionPendingOrActive() {
+        printer.setStatus(PrinterStatus.ASIGNADA);
+        printer.setClient(null);
+        printer.setHeader(null);
+        printer.setTrailer(null);
+        printer.setInstallationDate(null);
+
+        assertThatThrownBy(() -> service.stopEnajenacion(1L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no tiene una enajenación activa o pendiente");
+        verify(repository, never()).save(any());
+    }
+
+    private PrinterServiceImpl serviceWithOrchestrator(EnajenacionMqttOrchestrator orchestrator) {
+        return new PrinterServiceImpl(
+                repository,
+                modelRepository,
+                softwareRepository,
+                firmwareRepository,
+                distributorRepository,
+                clientRepository,
+                sealRepository,
+                annualInspectionRepository,
+                technicalServiceVisitRepository,
+                securityScope,
+                organizationCapability,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                orchestrator);
     }
 
     private PrinterServiceImpl adminPrinterService(

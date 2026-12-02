@@ -642,4 +642,35 @@ class EnajenacionMqttOrchestratorTest {
         verify(mqttService).publish(eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"), any(String.class));
         verify(sseNotifier).notifySessionStarted(eq(newSession), eq("/" + MAC + "/AEG_Fiscal/Integracion/Comando"), any(String.class));
     }
+
+    @Test
+    void cancelActiveSessionMarksSessionFailedAndRemovesFromRegistry() {
+        ScheduledFuture<?> timeoutTask = mock(ScheduledFuture.class);
+        EnajenacionContext context = new EnajenacionContext(
+                "GRA0000165",
+                "20:6E:F1:88:4C:68",
+                1L,
+                "J-12345678-9",
+                "ACME",
+                "CONTRIBUYENTE ORDINARIO",
+                "Address",
+                "Line 2",
+                "Caracas, DC",
+                java.util.List.of("Address", "Line 2", "Caracas, DC", "CONTRIBUYENTE ORDINARIO"),
+                java.util.List.of());
+        EnajenacionSession session = new EnajenacionSession(MAC, 42L, context);
+        session.setState(EnajenacionSessionState.DNF_SENT);
+        session.setAwaiting(EnajenacionAwaitingKind.ARRAY);
+        session.setTimeoutTask(timeoutTask);
+        registry.register(session);
+
+        boolean cancelled = orchestrator.cancelActiveSession(42L, "20:6E:F1:88:4C:68", "Detenida manualmente");
+
+        assertThat(cancelled).isTrue();
+        assertThat(session.state()).isEqualTo(EnajenacionSessionState.FAILED);
+        assertThat(session.lastError()).isEqualTo("Detenida manualmente");
+        assertThat(registry.find(MAC)).isEmpty();
+        verify(timeoutTask).cancel(false);
+        verify(sseNotifier).notifySessionFailed(session, "Detenida manualmente", EnajenacionSessionState.DNF_SENT);
+    }
 }

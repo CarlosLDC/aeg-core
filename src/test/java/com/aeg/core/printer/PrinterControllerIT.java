@@ -66,6 +66,9 @@ public class PrinterControllerIT {
     @Autowired
     PagoComercialRepository pagoComercialRepository;
 
+    @Autowired
+    com.aeg.core.enajenacion.mqtt.EnajenacionPreconditionValidator enajenacionPreconditionValidator;
+
     @Test
     void createAndGetPrinter() throws Exception {
         Company company = new Company();
@@ -860,6 +863,46 @@ public class PrinterControllerIT {
 
         Printer cleared = printerRepository.findById(printer.getId()).orElseThrow();
         assertThat(cleared.getSoftware()).isNull();
+    }
+
+    @Test
+    void stopEnajenacionResetsPrinterToAsignadaAndBlocksSubsequentPtrEnajenar() throws Exception {
+        Distributor distributor = createDistributor();
+        Client client = createClient();
+        String mac = nextMacAddress();
+        Printer printer = createPrinterWithDistributor(distributor, PrinterStatus.ASIGNADA, true);
+        printer.setMacAddress(mac);
+        printer.setClient(client);
+        printer.setHeader(new PrinterTicketSection(java.util.List.of("CABECERA")));
+        printer.setTrailer(new PrinterTicketSection(java.util.List.of("PIE")));
+        printer.setInstallationDate(OffsetDateTime.now());
+        printer = printerRepository.save(printer);
+
+        var httpClient = java.net.http.HttpClient.newHttpClient();
+        var request = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("http://localhost:" + port + "/api/printers/" + printer.getId() + "/detener-enajenacion"))
+                .header("Authorization", basicAuthHeader())
+                .POST(java.net.http.HttpRequest.BodyPublishers.noBody())
+                .build();
+        var res = httpClient.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(res.body()).contains("\"status\":\"asignada\"");
+        assertThat(res.body()).contains("\"hasTicketConfig\":false");
+
+        Printer updated = printerRepository.findById(printer.getId()).orElseThrow();
+        assertThat(updated.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(updated.getClient()).isNull();
+        assertThat(updated.getHeader()).isNull();
+        assertThat(updated.getTrailer()).isNull();
+        assertThat(updated.getInstallationDate()).isNull();
+
+        String compactMac = com.aeg.core.enajenacion.mqtt.MacAddressNormalizer.toCompactForm(mac);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                enajenacionPreconditionValidator.validateAndBuildContext(
+                        updated.getFiscalSerial(), compactMac, mac))
+                .isInstanceOf(com.aeg.core.enajenacion.mqtt.EnajenacionProtocolException.class)
+                .hasMessageContaining("no assigned client");
     }
 
     private java.net.http.HttpResponse<String> postAuthorizeEnajenacion(Long printerId, String body) throws Exception {

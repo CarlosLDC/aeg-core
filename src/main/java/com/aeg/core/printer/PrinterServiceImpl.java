@@ -45,6 +45,7 @@ import com.aeg.core.commercial.FacturaComercialRepository;
 import com.aeg.core.commercial.PagoComercial;
 import com.aeg.core.commercial.PagoComercialRepository;
 import com.aeg.core.company.Company;
+import com.aeg.core.enajenacion.mqtt.EnajenacionMqttOrchestrator;
 import com.aeg.core.enajenacion.mqtt.EnajenacionTicketExtractor;
 import com.aeg.core.enajenacion.mqtt.MacAddressNormalizer;
 import com.aeg.core.inspection.AnnualInspection;
@@ -78,6 +79,7 @@ public class PrinterServiceImpl implements PrinterService {
     private final FacturaComercialRepository facturaComercialRepository;
     private final CommercialInvoiceService commercialInvoiceService;
     private final PagoComercialRepository pagoComercialRepository;
+    private final EnajenacionMqttOrchestrator enajenacionMqttOrchestrator;
     /**
      * Si es true, el listado omite header/trailer (JSON pesado) y expone solo hasTicketConfig.
      * Poner printers.list.slim-ticket=false para revertir sin tocar código.
@@ -98,7 +100,7 @@ public class PrinterServiceImpl implements PrinterService {
                               OrganizationCapabilityService organizationCapability) {
         this(repository, modelRepository, softwareRepository, firmwareRepository, distributorRepository,
                 clientRepository, sealRepository, annualInspectionRepository, technicalServiceVisitRepository,
-                securityScope, organizationCapability, null, null, null, null, null, null);
+                securityScope, organizationCapability, null, null, null, null, null, null, null);
     }
 
     public PrinterServiceImpl(PrinterRepository repository,
@@ -117,7 +119,7 @@ public class PrinterServiceImpl implements PrinterService {
         this(repository, modelRepository, softwareRepository, firmwareRepository, distributorRepository,
                 clientRepository, sealRepository, annualInspectionRepository, technicalServiceVisitRepository,
                 securityScope, organizationCapability, modificationRequestRepository, creditPaymentRepository,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     public PrinterServiceImpl(PrinterRepository repository,
@@ -137,7 +139,31 @@ public class PrinterServiceImpl implements PrinterService {
         this(repository, modelRepository, softwareRepository, firmwareRepository, distributorRepository,
                 clientRepository, sealRepository, annualInspectionRepository, technicalServiceVisitRepository,
                 securityScope, organizationCapability, modificationRequestRepository, creditPaymentRepository,
-                inventoryBoxRepository, null, null, null);
+                inventoryBoxRepository, null, null, null, null);
+    }
+
+    public PrinterServiceImpl(PrinterRepository repository,
+                              com.aeg.core.printermodel.PrinterModelRepository modelRepository,
+                              com.aeg.core.software.SoftwareRepository softwareRepository,
+                              com.aeg.core.firmware.FirmwareRepository firmwareRepository,
+                              com.aeg.core.distributor.DistributorRepository distributorRepository,
+                              com.aeg.core.client.ClientRepository clientRepository,
+                              SealRepository sealRepository,
+                              AnnualInspectionRepository annualInspectionRepository,
+                              TechnicalServiceVisitRepository technicalServiceVisitRepository,
+                              SecurityScopeService securityScope,
+                              OrganizationCapabilityService organizationCapability,
+                              ModificationRequestRepository modificationRequestRepository,
+                              PrinterCreditPaymentRepository creditPaymentRepository,
+                              com.aeg.core.inventorybox.InventoryBoxRepository inventoryBoxRepository,
+                              FacturaComercialRepository facturaComercialRepository,
+                              CommercialInvoiceService commercialInvoiceService,
+                              PagoComercialRepository pagoComercialRepository) {
+        this(repository, modelRepository, softwareRepository, firmwareRepository, distributorRepository,
+                clientRepository, sealRepository, annualInspectionRepository, technicalServiceVisitRepository,
+                securityScope, organizationCapability, modificationRequestRepository, creditPaymentRepository,
+                inventoryBoxRepository, facturaComercialRepository, commercialInvoiceService,
+                pagoComercialRepository, null);
     }
 
     @Autowired
@@ -157,7 +183,8 @@ public class PrinterServiceImpl implements PrinterService {
                               com.aeg.core.inventorybox.InventoryBoxRepository inventoryBoxRepository,
                               FacturaComercialRepository facturaComercialRepository,
                               CommercialInvoiceService commercialInvoiceService,
-                              PagoComercialRepository pagoComercialRepository) {
+                              PagoComercialRepository pagoComercialRepository,
+                              EnajenacionMqttOrchestrator enajenacionMqttOrchestrator) {
         this.repository = repository;
         this.modelRepository = modelRepository;
         this.softwareRepository = softwareRepository;
@@ -175,6 +202,7 @@ public class PrinterServiceImpl implements PrinterService {
         this.facturaComercialRepository = facturaComercialRepository;
         this.commercialInvoiceService = commercialInvoiceService;
         this.pagoComercialRepository = pagoComercialRepository;
+        this.enajenacionMqttOrchestrator = enajenacionMqttOrchestrator;
     }
 
     @Override
@@ -375,6 +403,75 @@ public class PrinterServiceImpl implements PrinterService {
         securityScope.assertPrinterInScope(p);
         organizationCapability.assertActorCan(OrgCapability.ENAJENAR);
         return toResponse(applyDisposition(p, request));
+    }
+
+    @Override
+    public PrinterResponse stopEnajenacion(Long id) {
+        Printer p = findEntityById(id);
+        securityScope.assertPrinterInScope(p);
+        organizationCapability.assertActorCan(OrgCapability.ENAJENAR);
+
+        User actor = currentUser();
+        boolean hasActiveSession = enajenacionMqttOrchestrator != null
+                && enajenacionMqttOrchestrator.hasActiveSession(p.getId(), p.getMacAddress());
+        boolean hasPendingConfig = p.getClient() != null
+                || p.getHeader() != null
+                || p.getTrailer() != null
+                || p.getInstallationDate() != null;
+        boolean isDisposed = p.getStatus() != null && p.getStatus().isDisposed();
+
+        if (!isDisposed && !hasPendingConfig && !hasActiveSession) {
+            throw new IllegalArgumentException(
+                    "La impresora no tiene una enajenación activa o pendiente para detener.");
+        }
+
+        if (isDisposed && actor.getRole() != Role.ADMIN && actor.getRole() != Role.SUPPORT) {
+            throw new AccessDeniedException(
+                    "Solo un administrador o soporte puede revertir una impresora ya enajenada.");
+        }
+
+        if (enajenacionMqttOrchestrator != null) {
+            enajenacionMqttOrchestrator.cancelActiveSession(
+                    p.getId(),
+                    p.getMacAddress(),
+                    "Enajenación detenida manualmente desde el panel.");
+        }
+
+        PrinterStatus targetStatus = resolveStopEnajenacionTargetStatus(p);
+        p.setStatus(targetStatus);
+        p.setPaid(targetStatus == PrinterStatus.ASIGNADA);
+        p.setClient(null);
+        p.setHeader(null);
+        p.setTrailer(null);
+        p.setInstallationDate(null);
+        if (targetStatus == PrinterStatus.ASIGNADA) {
+            p.setEnajenacionAutorizada(false);
+            p.setEnajenacionAutorizadaAt(null);
+            p.setEnajenacionAutorizadaBy(null);
+            p.setCreditInstallments(null);
+        }
+
+        return toResponse(repository.save(p));
+    }
+
+    private static PrinterStatus resolveStopEnajenacionTargetStatus(Printer p) {
+        PrinterStatus current = p.getStatus();
+        if (current == PrinterStatus.EN_CONSIGNACION || current == PrinterStatus.A_CREDITO) {
+            boolean invoicePaid = p.getFacturaComercial() != null
+                    && "PAGADO".equalsIgnoreCase(p.getFacturaComercial().getEstadoCobro());
+            return invoicePaid ? PrinterStatus.ASIGNADA : PrinterStatus.EN_CONSIGNACION;
+        }
+        if (current == PrinterStatus.LABORATORIO) {
+            return (p.getDistributor() != null && Boolean.TRUE.equals(p.getPaid()))
+                    ? PrinterStatus.ASIGNADA
+                    : PrinterStatus.LABORATORIO;
+        }
+        if (current == PrinterStatus.SIN_ASIGNAR
+                || current == PrinterStatus.DE_FABRICA
+                || current == PrinterStatus.DESINCORPORADA) {
+            return current;
+        }
+        return PrinterStatus.ASIGNADA;
     }
 
     @Override

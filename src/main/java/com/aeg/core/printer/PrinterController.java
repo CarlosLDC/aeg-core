@@ -92,6 +92,11 @@ public class PrinterController {
         return service.dispose(id, request);
     }
 
+    @PostMapping("/{id}/detener-enajenacion")
+    public PrinterResponse stopEnajenacion(@PathVariable Long id) {
+        return service.stopEnajenacion(id);
+    }
+
     @PostMapping("/{id}/autorizar-enajenacion")
     public PrinterResponse authorizeEnajenacion(
             @PathVariable Long id,

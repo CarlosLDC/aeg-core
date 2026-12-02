@@ -155,6 +155,7 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.GET, "/api/printers/**").hasAnyRole(PRINTER_READ_ROLES)
 				.requestMatchers(HttpMethod.POST, "/api/printers/assign-batch").hasAnyRole(PRINTER_ASSIGN_ROLES)
 				.requestMatchers(HttpMethod.POST, "/api/printers/*/enajenar").hasAnyRole("ADMIN", "DISTRIBUTOR", "SUPPORT")
+				.requestMatchers(HttpMethod.POST, "/api/printers/*/detener-enajenacion").hasAnyRole("ADMIN", "DISTRIBUTOR", "SUPPORT")
 				.requestMatchers(HttpMethod.POST, "/api/printers/query-firmware").hasAnyRole("ADMIN", "DISTRIBUTOR", "SUPPORT")
 				.requestMatchers(HttpMethod.POST, "/api/printers/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PUT, "/api/printers/**").hasAnyRole("ADMIN", "DISTRIBUTOR")

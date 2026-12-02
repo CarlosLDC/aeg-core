@@ -21,6 +21,7 @@ public interface PrinterService {
     List<AssignableOrderOptionResponse> findAssignableOrders(Long distributorId);
     PrinterResponse updateSoftware(Long id, Long softwareId);
     PrinterResponse dispose(Long id, PrinterDispositionRequest request);
+    PrinterResponse stopEnajenacion(Long id);
     PrinterResponse authorizeEnajenacion(Long id, PrinterEnajenacionAuthorizeRequest request);
     PrinterEnajenacionTicketResponse previewEnajenacionTicket(Long printerId, Long clientId);
     PrinterDeleteImpactResponse deleteImpact(Long id);
