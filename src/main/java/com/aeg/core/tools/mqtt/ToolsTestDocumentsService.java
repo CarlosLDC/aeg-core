@@ -2,6 +2,7 @@ package com.aeg.core.tools.mqtt;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -31,6 +32,7 @@ public class ToolsTestDocumentsService {
     private static final String TIMEOUT_MESSAGE =
             "La impresora no respondió a tiempo. Verifique que esté encendida y conectada a la red.";
     private static final int COMMAND_DELAY_MS = 50;
+    private static final long LEGACY_FALLBACK_HEAD_START_MS = 800L;
 
     private final PrinterRepository printerRepository;
     private final SecurityScopeService securityScope;
@@ -91,12 +93,16 @@ public class ToolsTestDocumentsService {
                 registeredFuture != null ? registeredFuture : new CompletableFuture<>();
         CompletableFuture<FiscalMqttResponseItem> legacyBrokerFuture = new CompletableFuture<>();
         CompletableFuture<FiscalMqttResponseItem> winnerFuture = new CompletableFuture<>();
+        CountDownLatch legacyStartGate = new CountDownLatch(1);
 
         newBrokerFuture.whenComplete((item, ex) -> {
             if (ex == null && item != null) {
                 winnerFuture.complete(item);
-            } else if (legacyBrokerFuture.isDone()) {
-                completeWhenBothUnsuccessful(winnerFuture, ex, failureCause(legacyBrokerFuture));
+            } else {
+                legacyStartGate.countDown();
+                if (legacyBrokerFuture.isDone()) {
+                    completeWhenBothUnsuccessful(winnerFuture, ex, failureCause(legacyBrokerFuture));
+                }
             }
         });
 
@@ -108,24 +114,7 @@ public class ToolsTestDocumentsService {
             }
         });
 
-        Thread legacyThread = Thread.ofVirtual()
-                .name("tools-legacy-testdoc-" + ctx.compactMac())
-                .start(() -> {
-                    try {
-                        FiscalMqttResponseItem item = legacyClient.publishSequenceAndAwaitItem(
-                                ctx.compactMac(), payloads, COMMAND_DELAY_MS, terminalCmd, timeoutSeconds);
-                        if (item != null) {
-                            legacyBrokerFuture.complete(item);
-                        } else {
-                            legacyBrokerFuture.completeExceptionally(
-                                    new BrokerMigrationLegacyClient.LegacyBrokerTimeoutException(
-                                            "Sin respuesta en broker antiguo"));
-                        }
-                    } catch (Throwable t) {
-                        legacyBrokerFuture.completeExceptionally(t);
-                    }
-                });
-
+        Thread legacyThread = null;
         try {
             try {
                 for (int i = 0; i < payloads.size(); i++) {
@@ -139,6 +128,36 @@ public class ToolsTestDocumentsService {
                 throw ie;
             } catch (Throwable publishEx) {
                 newBrokerFuture.completeExceptionally(publishEx);
+            }
+
+            if (!winnerFuture.isDone()) {
+                long headStartMs = computeLegacyHeadStartMs(timeoutSeconds);
+                legacyThread = Thread.ofVirtual()
+                        .name("tools-legacy-testdoc-" + ctx.compactMac())
+                        .start(() -> {
+                            try {
+                                if (!winnerFuture.isDone() && headStartMs > 0) {
+                                    legacyStartGate.await(headStartMs, TimeUnit.MILLISECONDS);
+                                }
+                                if (winnerFuture.isDone() || Thread.currentThread().isInterrupted()) {
+                                    return;
+                                }
+                                FiscalMqttResponseItem item = legacyClient.publishSequenceAndAwaitItem(
+                                        ctx.compactMac(), payloads, COMMAND_DELAY_MS, terminalCmd, timeoutSeconds);
+                                if (item != null) {
+                                    legacyBrokerFuture.complete(item);
+                                } else {
+                                    legacyBrokerFuture.completeExceptionally(
+                                            new BrokerMigrationLegacyClient.LegacyBrokerTimeoutException(
+                                                    "Sin respuesta en broker antiguo"));
+                                }
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                legacyBrokerFuture.completeExceptionally(ie);
+                            } catch (Throwable t) {
+                                legacyBrokerFuture.completeExceptionally(t);
+                            }
+                        });
             }
 
             FiscalMqttResponseItem response = winnerFuture.get(timeoutSeconds, TimeUnit.SECONDS);
@@ -162,8 +181,18 @@ public class ToolsTestDocumentsService {
             throw new EnajenacionProtocolException("No se pudo completar el documento de prueba.");
         } finally {
             syncResponseAwaiter.cancel(ctx.compactMac());
-            legacyThread.interrupt();
+            if (legacyThread != null) {
+                legacyThread.interrupt();
+            }
         }
+    }
+
+    private static long computeLegacyHeadStartMs(int timeoutSeconds) {
+        long timeoutMs = Math.max(0L, timeoutSeconds) * 1_000L;
+        if (timeoutMs <= 0L) {
+            return 0L;
+        }
+        return Math.min(LEGACY_FALLBACK_HEAD_START_MS, Math.max(100L, timeoutMs / 4L));
     }
 
     private static void completeWhenBothUnsuccessful(

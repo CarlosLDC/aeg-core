@@ -14,6 +14,7 @@ import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallback;
 import org.eclipse.paho.client.mqttv3.MqttClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -165,8 +166,14 @@ public class BrokerMigrationLegacyClient {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.debug("Legacy broker operation interrupted for clientId {}", clientId);
             throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
         } catch (Exception e) {
+            if (isInterrupted(e)) {
+                Thread.currentThread().interrupt();
+                log.debug("Legacy broker operation interrupted for clientId {}: {}", clientId, e.getMessage());
+                throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
+            }
             log.error("Error communicating with legacy broker", e);
             throw new EnajenacionProtocolException("Error comunicándose con el broker antiguo: " + e.getMessage());
         } finally {
@@ -234,8 +241,14 @@ public class BrokerMigrationLegacyClient {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.debug("Legacy broker operation interrupted for clientId {}", clientId);
             throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
         } catch (Exception e) {
+            if (isInterrupted(e)) {
+                Thread.currentThread().interrupt();
+                log.debug("Legacy broker operation interrupted for clientId {}: {}", clientId, e.getMessage());
+                throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
+            }
             log.error("Error communicating with legacy broker", e);
             throw new EnajenacionProtocolException("Error comunicándose con el broker antiguo: " + e.getMessage());
         } finally {
@@ -257,6 +270,11 @@ public class BrokerMigrationLegacyClient {
                     commandTopic, MqttPayloadSanitizer.sanitize(payload));
             client.publish(commandTopic, message);
         } catch (Exception e) {
+            if (isInterrupted(e)) {
+                Thread.currentThread().interrupt();
+                log.debug("Legacy broker fire-and-forget interrupted for clientId {}: {}", clientId, e.getMessage());
+                throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
+            }
             log.error("Error publishing fire-and-forget to legacy broker", e);
             throw new EnajenacionProtocolException("Error comunicándose con el broker antiguo: " + e.getMessage());
         } finally {
@@ -451,8 +469,14 @@ public class BrokerMigrationLegacyClient {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.debug("Legacy broker operation interrupted for clientId {}", clientId);
             throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
         } catch (Exception e) {
+            if (isInterrupted(e)) {
+                Thread.currentThread().interrupt();
+                log.debug("Legacy broker operation interrupted for clientId {}: {}", clientId, e.getMessage());
+                throw new EnajenacionProtocolException("Operación interrumpida esperando al broker antiguo.");
+            }
             log.error("Error communicating with legacy broker", e);
             throw new EnajenacionProtocolException("Error comunicándose con el broker antiguo: " + e.getMessage());
         } finally {
@@ -460,15 +484,27 @@ public class BrokerMigrationLegacyClient {
         }
     }
 
-    private static MqttClient connectClient(String broker, String clientId) throws Exception {
-        MqttClient client = new MqttClient(broker, clientId, new MemoryPersistence());
-        MqttConnectOptions connOpts = new MqttConnectOptions();
-        connOpts.setCleanSession(true);
-        connOpts.setConnectionTimeout(10);
-        connOpts.setAutomaticReconnect(false);
-        client.connect(connOpts);
-        log.info("Connected to legacy broker at {} with clientId {}", broker, clientId);
-        return client;
+    MqttClient createClient(String broker, String clientId) throws MqttException {
+        return new MqttClient(broker, clientId, new MemoryPersistence());
+    }
+
+    private MqttClient connectClient(String broker, String clientId) throws Exception {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Operación interrumpida antes de conectar al broker antiguo.");
+        }
+        MqttClient client = createClient(broker, clientId);
+        try {
+            MqttConnectOptions connOpts = new MqttConnectOptions();
+            connOpts.setCleanSession(true);
+            connOpts.setConnectionTimeout(10);
+            connOpts.setAutomaticReconnect(false);
+            client.connect(connOpts);
+            log.info("Connected to legacy broker at {} with clientId {}", broker, clientId);
+            return client;
+        } catch (Throwable ex) {
+            closeQuietly(client);
+            throw ex;
+        }
     }
 
     private static void subscribeWithVariants(MqttClient client, String... canonicalTopics) throws Exception {
@@ -488,23 +524,53 @@ public class BrokerMigrationLegacyClient {
         client.subscribe(topics.toArray(String[]::new), qos);
     }
 
-    private static void closeQuietly(MqttClient client) {
+    private static boolean isInterrupted(Throwable error) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cursor = error; cursor != null; cursor = cursor.getCause()) {
+            if (cursor instanceof InterruptedException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void closeQuietly(MqttClient client) {
         if (client == null) {
             return;
         }
         boolean wasInterrupted = Thread.interrupted();
         try {
-            if (client.isConnected()) {
-                client.disconnectForcibly(1_000, 1_000);
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    client.disconnectForcibly(0, 500);
+                } catch (Exception ex) {
+                    log.debug("Failed to disconnect legacy MQTT client cleanly", ex);
+                }
+                try {
+                    client.close(true);
+                    return;
+                } catch (MqttException ex) {
+                    int reason = ex.getReasonCode();
+                    if (reason == MqttException.REASON_CODE_CONNECT_IN_PROGRESS
+                            || reason == MqttException.REASON_CODE_CLIENT_CONNECTED) {
+                        log.debug("Legacy MQTT client still active (reason={}), retrying close", reason);
+                        try {
+                            Thread.sleep(150);
+                        } catch (InterruptedException ie) {
+                            wasInterrupted = true;
+                        }
+                    } else {
+                        log.debug("Failed to close legacy MQTT client", ex);
+                        return;
+                    }
+                } catch (Exception ex) {
+                    log.debug("Failed to close legacy MQTT client", ex);
+                    return;
+                }
             }
-        } catch (Exception ex) {
-            log.debug("Failed to disconnect legacy MQTT client cleanly", ex);
         } finally {
-            try {
-                client.close(true);
-            } catch (Exception ex) {
-                log.debug("Failed to close legacy MQTT client", ex);
-            }
             if (wasInterrupted) {
                 Thread.currentThread().interrupt();
             }

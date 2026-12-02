@@ -410,4 +410,34 @@ class ToolsMqttServiceTest {
         assertFalse(failedResponse.success());
         assertEquals("Valor SetImpInc debe ser 0 o 1", failedResponse.message());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mainBrokerFastReplyDoesNotTouchLegacyBroker() {
+        FiscalMqttResponseItem item = new FiscalMqttResponseItem("StaInf", 0, 0, STATUS_DATA_S);
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(CompletableFuture.completedFuture(item));
+
+        ToolsMqttStatusResponse status = service.requestStatus(1L);
+
+        assertTrue(status.success());
+        assertFalse(Boolean.TRUE.equals(status.legacyBroker()));
+        verify(legacyClient, never()).publishAndAwaitItem(anyString(), anyString(), any(Predicate.class), anyInt());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mainBrokerPublishFailureImmediatelyFallsBackToLegacyBroker() {
+        FiscalMqttResponseItem item = new FiscalMqttResponseItem("StaInf", 0, 0, STATUS_DATA_S);
+        when(awaiter.registerWithMatcher(eq(MAC), any())).thenReturn(new CompletableFuture<>());
+        doThrow(new RuntimeException("main broker down"))
+                .when(mqttService).publish(anyString(), anyString());
+        when(legacyClient.publishAndAwaitItem(eq(MAC), anyString(), any(Predicate.class), anyInt()))
+                .thenReturn(item);
+
+        ToolsMqttStatusResponse status = service.requestStatus(1L);
+
+        assertTrue(status.success());
+        assertTrue(Boolean.TRUE.equals(status.legacyBroker()));
+        verify(legacyClient).publishAndAwaitItem(eq(MAC), anyString(), any(Predicate.class), anyInt());
+    }
 }

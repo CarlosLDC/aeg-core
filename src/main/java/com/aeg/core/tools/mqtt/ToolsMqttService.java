@@ -3,6 +3,7 @@ package com.aeg.core.tools.mqtt;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -55,6 +56,7 @@ public class ToolsMqttService {
             "La impresora no respondió a tiempo. Verifique que esté encendida y conectada a la red.";
     private static final String ERROR_MESSAGE =
             "No se pudo completar la operación MQTT con la impresora.";
+    private static final long LEGACY_FALLBACK_HEAD_START_MS = 800L;
     private static final Pattern SPECIAL_PRINTER_277_PATTERN =
             Pattern.compile("^(?:[A-Z]+0*|0*)(?:277|148)$", Pattern.CASE_INSENSITIVE);
 
@@ -481,12 +483,16 @@ public class ToolsMqttService {
                     registeredFuture != null ? registeredFuture : new CompletableFuture<>();
             CompletableFuture<T> legacyBrokerFuture = new CompletableFuture<>();
             CompletableFuture<BrokerReply<T>> winnerFuture = new CompletableFuture<>();
+            CountDownLatch legacyStartGate = new CountDownLatch(1);
 
             newBrokerFuture.whenComplete((item, ex) -> {
                 if (ex == null && item != null) {
                     winnerFuture.complete(new BrokerReply<>(item, false));
-                } else if (legacyBrokerFuture.isDone()) {
-                    completeWhenBothUnsuccessful(winnerFuture, ex, failureCause(legacyBrokerFuture));
+                } else {
+                    legacyStartGate.countDown();
+                    if (legacyBrokerFuture.isDone()) {
+                        completeWhenBothUnsuccessful(winnerFuture, ex, failureCause(legacyBrokerFuture));
+                    }
                 }
             });
 
@@ -498,29 +504,43 @@ public class ToolsMqttService {
                 }
             });
 
-            Thread legacyThread = Thread.ofVirtual()
-                    .name("tools-legacy-" + ctx.compactMac())
-                    .start(() -> {
-                        try {
-                            T item = legacyBrokerCall.apply(ctx);
-                            if (item != null) {
-                                legacyBrokerFuture.complete(item);
-                            } else {
-                                legacyBrokerFuture.completeExceptionally(
-                                        new BrokerMigrationLegacyClient.LegacyBrokerTimeoutException(
-                                                "Sin respuesta en broker antiguo"));
-                            }
-                        } catch (Throwable t) {
-                            legacyBrokerFuture.completeExceptionally(t);
-                        }
-                    });
-
+            Thread legacyThread = null;
             try {
                 try {
                     newBrokerPublish.accept(ctx);
                 } catch (Throwable publishEx) {
                     newBrokerFuture.completeExceptionally(publishEx);
                 }
+
+                if (!winnerFuture.isDone()) {
+                    long headStartMs = computeLegacyHeadStartMs(timeoutSeconds);
+                    legacyThread = Thread.ofVirtual()
+                            .name("tools-legacy-" + ctx.compactMac())
+                            .start(() -> {
+                                try {
+                                    if (!winnerFuture.isDone() && headStartMs > 0) {
+                                        legacyStartGate.await(headStartMs, TimeUnit.MILLISECONDS);
+                                    }
+                                    if (winnerFuture.isDone() || Thread.currentThread().isInterrupted()) {
+                                        return;
+                                    }
+                                    T item = legacyBrokerCall.apply(ctx);
+                                    if (item != null) {
+                                        legacyBrokerFuture.complete(item);
+                                    } else {
+                                        legacyBrokerFuture.completeExceptionally(
+                                                new BrokerMigrationLegacyClient.LegacyBrokerTimeoutException(
+                                                        "Sin respuesta en broker antiguo"));
+                                    }
+                                } catch (InterruptedException ie) {
+                                    Thread.currentThread().interrupt();
+                                    legacyBrokerFuture.completeExceptionally(ie);
+                                } catch (Throwable t) {
+                                    legacyBrokerFuture.completeExceptionally(t);
+                                }
+                            });
+                }
+
                 return winnerFuture.get(timeoutSeconds, TimeUnit.SECONDS);
             } catch (TimeoutException ex) {
                 throw new EnajenacionProtocolException(TIMEOUT_MESSAGE);
@@ -535,11 +555,21 @@ public class ToolsMqttService {
                 throw new EnajenacionProtocolException(ERROR_MESSAGE);
             } finally {
                 syncResponseAwaiter.cancel(ctx.compactMac());
-                legacyThread.interrupt();
+                if (legacyThread != null) {
+                    legacyThread.interrupt();
+                }
             }
         } finally {
             lock.unlock();
         }
+    }
+
+    private static long computeLegacyHeadStartMs(int timeoutSeconds) {
+        long timeoutMs = Math.max(0L, timeoutSeconds) * 1_000L;
+        if (timeoutMs <= 0L) {
+            return 0L;
+        }
+        return Math.min(LEGACY_FALLBACK_HEAD_START_MS, Math.max(100L, timeoutMs / 4L));
     }
 
     private static <T> void completeWhenBothUnsuccessful(
