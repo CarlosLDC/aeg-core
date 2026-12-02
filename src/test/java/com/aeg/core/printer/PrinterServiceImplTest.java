@@ -32,6 +32,8 @@ import com.aeg.core.firmware.FirmwareRepository;
 import com.aeg.core.inspection.AnnualInspectionRepository;
 import com.aeg.core.organization.OrganizationCapabilityService;
 import com.aeg.core.printer.dto.AssignmentPaymentRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignResponse;
 import com.aeg.core.printer.dto.PrinterDeleteImpactResponse;
 import com.aeg.core.printer.dto.PrinterEnajenacionAuthorizeRequest;
 import com.aeg.core.printer.dto.PrinterRequest;
@@ -484,6 +486,153 @@ class PrinterServiceImplTest {
                 });
         assertThat(impact.consequences())
                 .anyMatch(c -> c.contains("factura comercial vinculada NO se eliminará"));
+    }
+
+    @Test
+    void assignBatch_financeCreatesSinglePaidOrderAndPaymentForMultiplePrinters() throws Exception {
+        User finance = new User();
+        finance.setId(2L);
+        finance.setRole(Role.FINANCE);
+        when(securityScope.currentUser()).thenReturn(finance);
+
+        Company company = new Company();
+        company.setId(7L);
+        Branch branch = new Branch();
+        branch.setId(12L);
+        branch.setCompany(company);
+        Distributor dist = new Distributor();
+        dist.setId(5L);
+        dist.setBranch(branch);
+        when(distributorRepository.findById(5L)).thenReturn(Optional.of(dist));
+
+        Printer p1 = new Printer();
+        p1.setId(101L);
+        p1.setFiscalSerial("AEG0000101");
+        p1.setStatus(PrinterStatus.SIN_ASIGNAR);
+        Printer p2 = new Printer();
+        p2.setId(102L);
+        p2.setFiscalSerial("AEG0000102");
+        p2.setStatus(PrinterStatus.SIN_ASIGNAR);
+        when(repository.findById(101L)).thenReturn(Optional.of(p1));
+        when(repository.findById(102L)).thenReturn(Optional.of(p2));
+        when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        FacturaComercialRepository facturaRepo = mock(FacturaComercialRepository.class);
+        CommercialInvoiceService invoiceService = mock(CommercialInvoiceService.class);
+        PagoComercialRepository pagoRepo = mock(PagoComercialRepository.class);
+        FacturaComercial created = invoiceWithId(55L, "ORD-55", "VENTA", "PAGADO");
+        when(invoiceService.createEntity(any(CommercialInvoiceRequest.class))).thenReturn(created);
+
+        PrinterServiceImpl batchService = adminPrinterService(facturaRepo, invoiceService, pagoRepo);
+
+        PrinterBatchAssignResponse response = batchService.assignBatch(new PrinterBatchAssignRequest(
+                List.of(101L, 102L),
+                5L,
+                null,
+                "PAID",
+                "ORD-55",
+                new BigDecimal("1200.00"),
+                List.of(new AssignmentPaymentRequest(
+                        "ZELLE", "REF-99", new BigDecimal("1200.00"), "Cuenta AEG", LocalDate.of(2026, 12, 2), null))));
+
+        assertThat(response.orderId()).isEqualTo(55L);
+        assertThat(response.createdNewOrder()).isTrue();
+        assertThat(response.assignedCount()).isEqualTo(2);
+        assertThat(response.paymentsCreated()).isEqualTo(1);
+        assertThat(p1.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(p1.getPaid()).isTrue();
+        assertThat(p2.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(p2.getPaid()).isTrue();
+        verify(invoiceService, times(1)).createEntity(any(CommercialInvoiceRequest.class));
+        verify(pagoRepo, times(1)).save(any());
+    }
+
+    @Test
+    void assignBatch_pendingOrderPlacesPrintersInConsignment() throws Exception {
+        when(securityScope.currentUser()).thenReturn(adminUser());
+
+        Company company = new Company();
+        company.setId(7L);
+        Branch branch = new Branch();
+        branch.setCompany(company);
+        Distributor dist = new Distributor();
+        dist.setId(5L);
+        dist.setBranch(branch);
+        when(distributorRepository.findById(5L)).thenReturn(Optional.of(dist));
+
+        Printer p1 = new Printer();
+        p1.setId(201L);
+        p1.setFiscalSerial("AEG0000201");
+        p1.setStatus(PrinterStatus.SIN_ASIGNAR);
+        when(repository.findById(201L)).thenReturn(Optional.of(p1));
+        when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        FacturaComercialRepository facturaRepo = mock(FacturaComercialRepository.class);
+        CommercialInvoiceService invoiceService = mock(CommercialInvoiceService.class);
+        PagoComercialRepository pagoRepo = mock(PagoComercialRepository.class);
+        FacturaComercial created = invoiceWithId(66L, null, "VENTA", "PAGO_PARCIAL");
+        when(invoiceService.createEntity(any(CommercialInvoiceRequest.class))).thenReturn(created);
+
+        PrinterServiceImpl batchService = adminPrinterService(facturaRepo, invoiceService, pagoRepo);
+
+        PrinterBatchAssignResponse response = batchService.assignBatch(new PrinterBatchAssignRequest(
+                List.of(201L),
+                5L,
+                null,
+                "PENDING",
+                null,
+                null,
+                List.of(new AssignmentPaymentRequest(
+                        "BNC", "ABONO-1", new BigDecimal("250.00"), null, LocalDate.of(2026, 12, 2), null))));
+
+        assertThat(response.orderCollectionStatus()).isEqualTo("PAGO_PARCIAL");
+        assertThat(p1.getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
+        assertThat(p1.getPaid()).isFalse();
+    }
+
+    @Test
+    void assignBatch_supportCanAttachToExistingPaidOrderButCannotCreatePaidOrder() throws Exception {
+        User support = new User();
+        support.setId(3L);
+        support.setRole(Role.SUPPORT);
+        when(securityScope.currentUser()).thenReturn(support);
+
+        Company company = new Company();
+        company.setId(7L);
+        Branch branch = new Branch();
+        branch.setCompany(company);
+        Distributor dist = new Distributor();
+        dist.setId(5L);
+        dist.setBranch(branch);
+        when(distributorRepository.findById(5L)).thenReturn(Optional.of(dist));
+
+        Printer p1 = new Printer();
+        p1.setId(301L);
+        p1.setFiscalSerial("AEG0000301");
+        p1.setStatus(PrinterStatus.SIN_ASIGNAR);
+        when(repository.findById(301L)).thenReturn(Optional.of(p1));
+        when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        FacturaComercialRepository facturaRepo = mock(FacturaComercialRepository.class);
+        CommercialInvoiceService invoiceService = mock(CommercialInvoiceService.class);
+        PagoComercialRepository pagoRepo = mock(PagoComercialRepository.class);
+        FacturaComercial existingPaid = invoiceWithId(77L, "FAC-77", "VENTA", "PAGADO");
+        when(facturaRepo.findById(77L)).thenReturn(Optional.of(existingPaid));
+
+        PrinterServiceImpl batchService = adminPrinterService(facturaRepo, invoiceService, pagoRepo);
+
+        assertThatThrownBy(() -> batchService.assignBatch(new PrinterBatchAssignRequest(
+                List.of(301L), 5L, null, "PAID", null, null, List.of())))
+                .isInstanceOf(AccessDeniedException.class);
+
+        PrinterBatchAssignResponse attached = batchService.assignBatch(new PrinterBatchAssignRequest(
+                List.of(301L), 5L, 77L, null, null, null, List.of()));
+
+        assertThat(attached.createdNewOrder()).isFalse();
+        assertThat(attached.orderId()).isEqualTo(77L);
+        assertThat(p1.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(p1.getPaid()).isTrue();
+        verify(invoiceService, never()).createEntity(any());
     }
 
     private PrinterServiceImpl adminPrinterService(

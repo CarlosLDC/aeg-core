@@ -243,6 +243,31 @@ class CommercialInvoiceServiceImplTest {
     }
 
     @Test
+    void markAsPaid_promotesUnassignedConsignmentPrintersToAsignada() {
+        FacturaComercial invoice = invoiceWithId(18L, "PENDIENTE_PAGO");
+        Printer consignmentPrinter = new Printer();
+        consignmentPrinter.setId(81L);
+        consignmentPrinter.setStatus(PrinterStatus.EN_CONSIGNACION);
+        consignmentPrinter.setPaid(false);
+
+        when(facturaRepository.findById(18L)).thenReturn(Optional.of(invoice));
+        when(printerRepository.findByFacturaComercial_IdAndStatus(18L, PrinterStatus.A_CREDITO))
+                .thenReturn(List.of());
+        when(printerRepository.findByFacturaComercial_IdAndStatus(18L, PrinterStatus.EN_CONSIGNACION))
+                .thenReturn(List.of(consignmentPrinter));
+        when(pagoRepository.countByFacturaComercial_Id(18L)).thenReturn(1L);
+        when(pagoRepository.findByFacturaComercial_Id(18L)).thenReturn(List.of());
+        when(printerRepository.countByFacturaComercial_Id(18L)).thenReturn(1L);
+
+        CommercialInvoiceResponse response = service.markAsPaid(18L);
+
+        assertThat(response.getEstadoCobro()).isEqualTo("PAGADO");
+        assertThat(consignmentPrinter.getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(consignmentPrinter.getPaid()).isTrue();
+        verify(printerRepository).saveAll(List.of(consignmentPrinter));
+    }
+
+    @Test
     void syncPrinters_onPagadoInvoice_settlesNewlyLinkedCreditPrinters() {
         FacturaComercial invoice = invoiceWithId(9L, "PAGADO");
         Printer creditPrinter = new Printer();

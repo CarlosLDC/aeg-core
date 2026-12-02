@@ -12,7 +12,9 @@ public enum Role {
     /** Auditor SENIAT: solo portal de libros fiscales, lectura global sin altas. */
     SENIAT,
     /** Panel comercial: cobranza, órdenes y pagos; lectura de entidades relacionadas (empresas, sucursales, impresoras). */
-    FINANCE;
+    FINANCE,
+    /** Soporte operativo: asignación de impresoras a distribuidoras, alta de clientes, enajenación y herramientas Tools. */
+    SUPPORT;
 
     public static boolean isDistributorScoped(Role role) {
         return role == DISTRIBUTOR;
@@ -31,7 +33,7 @@ public enum Role {
     }
 
     public static boolean isPanelRole(Role role) {
-        return role == ADMIN || role == FINANCE || isDistributorScoped(role);
+        return role == ADMIN || role == FINANCE || role == SUPPORT || isDistributorScoped(role);
     }
 
     public static boolean canWriteAnnualInspection(Role role) {

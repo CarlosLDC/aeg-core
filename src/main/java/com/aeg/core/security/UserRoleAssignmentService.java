@@ -42,7 +42,10 @@ public class UserRoleAssignmentService {
 		if (requestedRole == null) {
 			return RoleResolution.error(HttpStatus.BAD_REQUEST);
 		}
-		if (requestedRole == Role.ADMIN || requestedRole == Role.SENIAT || requestedRole == Role.FINANCE) {
+		if (requestedRole == Role.ADMIN
+				|| requestedRole == Role.SENIAT
+				|| requestedRole == Role.FINANCE
+				|| requestedRole == Role.SUPPORT) {
 			if (request.getDistributorId() != null || request.getBranchId() != null) {
 				return RoleResolution.error(HttpStatus.BAD_REQUEST);
 			}
@@ -69,7 +72,10 @@ public class UserRoleAssignmentService {
 		if (requestedRole == null) {
 			return RoleResolution.error(HttpStatus.BAD_REQUEST);
 		}
-		if (requestedRole == Role.ADMIN || requestedRole == Role.SENIAT || requestedRole == Role.FINANCE) {
+		if (requestedRole == Role.ADMIN
+				|| requestedRole == Role.SENIAT
+				|| requestedRole == Role.FINANCE
+				|| requestedRole == Role.SUPPORT) {
 			if (request.getDistributorId() != null || request.getBranchId() != null) {
 				return RoleResolution.error(HttpStatus.BAD_REQUEST);
 			}
@@ -94,7 +100,10 @@ public class UserRoleAssignmentService {
 	}
 
 	private RoleResolution resolveOperational(Role requestedRole, Long distributorId, Long branchId) {
-		if (requestedRole == Role.ADMIN || requestedRole == Role.SENIAT || requestedRole == Role.FINANCE) {
+		if (requestedRole == Role.ADMIN
+				|| requestedRole == Role.SENIAT
+				|| requestedRole == Role.FINANCE
+				|| requestedRole == Role.SUPPORT) {
 			if (distributorId != null || branchId != null) {
 				return RoleResolution.error(HttpStatus.BAD_REQUEST);
 			}

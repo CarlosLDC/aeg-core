@@ -2,6 +2,9 @@ package com.aeg.core.printer;
 
 import java.util.List;
 
+import com.aeg.core.printer.dto.AssignableOrderOptionResponse;
+import com.aeg.core.printer.dto.PrinterBatchAssignRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignResponse;
 import com.aeg.core.printer.dto.PrinterDeleteImpactResponse;
 import com.aeg.core.printer.dto.PrinterDispositionRequest;
 import com.aeg.core.printer.dto.PrinterEnajenacionAuthorizeRequest;
@@ -14,6 +17,8 @@ public interface PrinterService {
     PrinterResponse findById(Long id);
     PrinterResponse create(PrinterRequest request);
     PrinterResponse update(Long id, PrinterRequest request);
+    PrinterBatchAssignResponse assignBatch(PrinterBatchAssignRequest request);
+    List<AssignableOrderOptionResponse> findAssignableOrders(Long distributorId);
     PrinterResponse updateSoftware(Long id, Long softwareId);
     PrinterResponse dispose(Long id, PrinterDispositionRequest request);
     PrinterResponse authorizeEnajenacion(Long id, PrinterEnajenacionAuthorizeRequest request);

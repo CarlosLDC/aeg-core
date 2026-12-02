@@ -164,6 +164,7 @@ public class AuthEmailTemplateService {
             case TECHNICIAN, SERVICE_CENTER -> "Técnico de centro de servicio";
             case SENIAT -> "Auditor SENIAT";
             case FINANCE -> "Finanzas";
+            case SUPPORT -> "Soporte";
         };
     }
 

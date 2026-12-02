@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,8 @@ import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceResponse;
 import com.aeg.core.company.Company;
 import com.aeg.core.company.CompanyRepository;
+import com.aeg.core.distributor.Distributor;
+import com.aeg.core.distributor.DistributorRepository;
 import com.aeg.core.printer.Printer;
 import com.aeg.core.printer.PrinterRepository;
 import com.aeg.core.printer.PrinterStatus;
@@ -41,16 +44,28 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
     private final CompanyRepository companyRepository;
     private final PagoComercialRepository pagoRepository;
     private final PrinterRepository printerRepository;
+    private final DistributorRepository distributorRepository;
 
     public CommercialInvoiceServiceImpl(
             FacturaComercialRepository facturaRepository,
             CompanyRepository companyRepository,
             PagoComercialRepository pagoRepository,
             PrinterRepository printerRepository) {
+        this(facturaRepository, companyRepository, pagoRepository, printerRepository, null);
+    }
+
+    @Autowired
+    public CommercialInvoiceServiceImpl(
+            FacturaComercialRepository facturaRepository,
+            CompanyRepository companyRepository,
+            PagoComercialRepository pagoRepository,
+            PrinterRepository printerRepository,
+            DistributorRepository distributorRepository) {
         this.facturaRepository = facturaRepository;
         this.companyRepository = companyRepository;
         this.pagoRepository = pagoRepository;
         this.printerRepository = printerRepository;
+        this.distributorRepository = distributorRepository;
     }
 
     @Override
@@ -175,17 +190,33 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
                 || !"PAGADO".equalsIgnoreCase(invoice.getEstadoCobro())) {
             return 0;
         }
+        int updatedCount = 0;
         List<Printer> creditPrinters = printerRepository.findByFacturaComercial_IdAndStatus(
                 invoice.getId(), PrinterStatus.A_CREDITO);
-        if (creditPrinters == null || creditPrinters.isEmpty()) {
-            return 0;
+        if (creditPrinters != null && !creditPrinters.isEmpty()) {
+            for (Printer printer : creditPrinters) {
+                printer.setStatus(PrinterStatus.ENAJENADA);
+                printer.setPaid(true);
+            }
+            printerRepository.saveAll(creditPrinters);
+            updatedCount += creditPrinters.size();
         }
-        for (Printer printer : creditPrinters) {
-            printer.setStatus(PrinterStatus.ENAJENADA);
-            printer.setPaid(true);
+        List<Printer> consignmentPrinters = printerRepository.findByFacturaComercial_IdAndStatus(
+                invoice.getId(), PrinterStatus.EN_CONSIGNACION);
+        if (consignmentPrinters != null && !consignmentPrinters.isEmpty()) {
+            List<Printer> toAssign = consignmentPrinters.stream()
+                    .filter(p -> p.getClient() == null)
+                    .toList();
+            if (!toAssign.isEmpty()) {
+                for (Printer printer : toAssign) {
+                    printer.setStatus(PrinterStatus.ASIGNADA);
+                    printer.setPaid(true);
+                }
+                printerRepository.saveAll(toAssign);
+                updatedCount += toAssign.size();
+            }
         }
-        printerRepository.saveAll(creditPrinters);
-        return creditPrinters.size();
+        return updatedCount;
     }
 
     static boolean isProtectedCreditPrinter(Printer printer) {
@@ -249,9 +280,39 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
         printerRepository.clearFacturaComercialByFacturaId(invoice.getId());
         if (!distinctIds.isEmpty()) {
             printerRepository.assignFacturaComercialByPrinterIds(invoice, distinctIds);
+            assignUnassignedLinkedPrinters(invoice, distinctIds);
             settleCreditPrintersIfPaid(invoice);
         }
         return buildSingleResponse(invoice);
+    }
+
+    private void assignUnassignedLinkedPrinters(FacturaComercial invoice, Set<Long> printerIds) {
+        if (distributorRepository == null || invoice.getCompany() == null || invoice.getCompany().getId() == null) {
+            return;
+        }
+        List<Distributor> companyDistributors = distributorRepository.findByBranch_Company_Id(
+                invoice.getCompany().getId());
+        if (companyDistributors == null || companyDistributors.size() != 1) {
+            return;
+        }
+        Distributor distributor = companyDistributors.get(0);
+        boolean fullyPaid = "PAGADO".equalsIgnoreCase(invoice.getEstadoCobro());
+        PrinterStatus targetStatus = fullyPaid ? PrinterStatus.ASIGNADA : PrinterStatus.EN_CONSIGNACION;
+
+        List<Printer> toUpdate = printerRepository.findAllById(printerIds).stream()
+                .filter(p -> p.getDistributor() == null
+                        && p.getClient() == null
+                        && (p.getStatus() == PrinterStatus.SIN_ASIGNAR || p.getStatus() == PrinterStatus.DE_FABRICA))
+                .toList();
+        if (toUpdate.isEmpty()) {
+            return;
+        }
+        for (Printer printer : toUpdate) {
+            printer.setDistributor(distributor);
+            printer.setPaid(fullyPaid);
+            printer.setStatus(targetStatus);
+        }
+        printerRepository.saveAll(toUpdate);
     }
 
     @Override

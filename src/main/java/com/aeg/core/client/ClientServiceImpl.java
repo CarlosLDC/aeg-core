@@ -45,7 +45,9 @@ public class ClientServiceImpl implements ClientService {
 	@Transactional(readOnly = true)
 	public List<ClientResponse> findAll() {
 		User currentUser = securityScope.currentUser();
-		if (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.FINANCE) {
+		if (currentUser.getRole() == Role.ADMIN
+				|| currentUser.getRole() == Role.FINANCE
+				|| currentUser.getRole() == Role.SUPPORT) {
 			return repository.findAllFetched().stream()
 					.map(this::toResponse)
 					.toList();
@@ -77,7 +79,7 @@ public class ClientServiceImpl implements ClientService {
 	@Transactional(readOnly = true)
 	public Optional<ClientResponse> findByBranchId(Long branchId) {
 		User user = securityScope.currentUser();
-		if (user.getRole() != Role.FINANCE) {
+		if (user.getRole() != Role.FINANCE && user.getRole() != Role.SUPPORT) {
 			Long distributorId =
 					Role.isDistributorScoped(user.getRole()) ? user.getDistributorId() : null;
 			securityScope.assertCanLinkClientToBranch(branchId, distributorId);

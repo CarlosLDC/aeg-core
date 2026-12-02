@@ -11,4 +11,6 @@ public interface DistributorRepository extends JpaRepository<Distributor, Long> 
 	List<Distributor> findByBranch_IdIn(Collection<Long> branchIds);
 
 	Optional<Distributor> findByBranch_Id(Long branchId);
+
+	List<Distributor> findByBranch_Company_Id(Long companyId);
 }

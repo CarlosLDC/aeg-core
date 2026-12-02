@@ -100,6 +100,14 @@ public class OrganizationCapabilityService {
 	}
 
 	public boolean actorHasCapability(OrgCapability capability) {
+		User user = securityScope.currentUser();
+		if (user.getRole() == Role.SUPPORT) {
+			return capability == OrgCapability.ASSIGN_TO_DISTRIBUTOR
+					|| capability == OrgCapability.ENAJENAR;
+		}
+		if (user.getRole() == Role.FINANCE) {
+			return capability == OrgCapability.ASSIGN_TO_DISTRIBUTOR;
+		}
 		OrganizationProfile profile = resolveActorProfile();
 		if (!hasCapability(profile, capability)) {
 			return false;

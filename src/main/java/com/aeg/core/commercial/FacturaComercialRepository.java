@@ -34,4 +34,6 @@ public interface FacturaComercialRepository extends JpaRepository<FacturaComerci
     List<FacturaComercial> findByModalidad(String modalidad);
 
     List<FacturaComercial> findByEstadoCobro(String estadoCobro);
+
+    List<FacturaComercial> findTop25ByCompany_IdOrderByCreatedAtDesc(Long companyId);
 }

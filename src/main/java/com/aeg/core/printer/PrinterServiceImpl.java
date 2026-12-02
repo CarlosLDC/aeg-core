@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,7 +22,10 @@ import com.aeg.core.modificationrequest.ModificationTargetType;
 import com.aeg.core.printer.credit.PrinterCreditPaymentRepository;
 
 import com.aeg.core.commercial.dto.CommercialInvoiceRequest;
+import com.aeg.core.printer.dto.AssignableOrderOptionResponse;
 import com.aeg.core.printer.dto.AssignmentPaymentRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignResponse;
 import com.aeg.core.printer.dto.PrinterDeleteImpactResponse;
 import com.aeg.core.printer.dto.PrinterDependencyRef;
 import com.aeg.core.printer.dto.PrinterDispositionRequest;
@@ -869,6 +873,218 @@ public class PrinterServiceImpl implements PrinterService {
     }
 
     private static final int MAX_PRINTERS_PER_BOX = 8;
+
+    private static final Set<String> BATCH_PAYMENT_METHODS = Set.of(
+            "BNC", "BINANCE", "ZELLE", "DOLARES_EFECTIVO", "BCV", "OTRO");
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssignableOrderOptionResponse> findAssignableOrders(Long distributorId) {
+        organizationCapability.assertActorCan(OrgCapability.ASSIGN_TO_DISTRIBUTOR);
+        if (distributorId == null || distributorId <= 0) {
+            throw new IllegalArgumentException("distributorId is required");
+        }
+        var distributor = distributorRepository.findById(distributorId)
+                .orElseThrow(() -> new ResourceNotFoundException("Distributor not found with id: " + distributorId));
+        Branch branch = distributor.getBranch();
+        Company company = branch != null ? branch.getCompany() : null;
+        if (company == null || company.getId() == null || facturaComercialRepository == null) {
+            return List.of();
+        }
+        List<FacturaComercial> orders = facturaComercialRepository
+                .findTop25ByCompany_IdOrderByCreatedAtDesc(company.getId());
+        if (orders == null || orders.isEmpty()) {
+            return List.of();
+        }
+        return orders.stream()
+                .map(order -> new AssignableOrderOptionResponse(
+                        order.getId(),
+                        order.getNumeroFactura(),
+                        company.getId(),
+                        order.getModalidad(),
+                        order.getEstadoCobro(),
+                        repository.countByFacturaComercial_Id(order.getId()),
+                        order.getCreatedAt()))
+                .toList();
+    }
+
+    @Override
+    public PrinterBatchAssignResponse assignBatch(PrinterBatchAssignRequest request) {
+        if (request == null || request.printerIds() == null || request.printerIds().isEmpty()) {
+            throw new IllegalArgumentException("Debes seleccionar al menos una impresora.");
+        }
+        if (request.distributorId() == null || request.distributorId() <= 0) {
+            throw new IllegalArgumentException("La distribuidora es obligatoria.");
+        }
+        organizationCapability.assertActorCan(OrgCapability.ASSIGN_TO_DISTRIBUTOR);
+
+        User actor = securityScope.currentUser();
+        Role actorRole = actor.getRole();
+        boolean canManageFinance = actorRole == Role.ADMIN || actorRole == Role.FINANCE;
+
+        var distributor = distributorRepository.findById(request.distributorId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Distributor not found with id: " + request.distributorId()));
+        Branch branch = distributor.getBranch();
+        Company company = branch != null ? branch.getCompany() : null;
+        if (company == null || company.getId() == null) {
+            throw new IllegalArgumentException(
+                    "La distribuidora no tiene una empresa asociada para generar o vincular la orden.");
+        }
+
+        List<AssignmentPaymentRequest> payments = request.payments() == null
+                ? List.of()
+                : request.payments();
+        boolean hasPayments = !payments.isEmpty();
+        if (hasPayments && !canManageFinance) {
+            throw new AccessDeniedException(
+                    "Solo Administrador o Finanzas pueden registrar pagos al asignar.");
+        }
+
+        Set<Long> distinctIds = new LinkedHashSet<>();
+        for (Long id : request.printerIds()) {
+            if (id == null || id <= 0) {
+                throw new IllegalArgumentException("Identificador de impresora inválido.");
+            }
+            distinctIds.add(id);
+        }
+
+        List<Printer> printers = new ArrayList<>(distinctIds.size());
+        for (Long id : distinctIds) {
+            Printer printer = findEntityById(id);
+            securityScope.assertPrinterInScope(printer);
+            if (printer.getStatus() != PrinterStatus.SIN_ASIGNAR
+                    && printer.getStatus() != PrinterStatus.DE_FABRICA) {
+                throw new IllegalArgumentException(
+                        "La impresora " + printer.getFiscalSerial() + " ya está asignada o enajenada.");
+            }
+            if (printer.getDistributor() != null || printer.getClient() != null) {
+                throw new IllegalArgumentException(
+                        "La impresora " + printer.getFiscalSerial() + " ya tiene distribuidora o cliente asignado.");
+            }
+            printers.add(printer);
+        }
+
+        FacturaComercial order;
+        boolean createdNewOrder;
+        if (request.existingOrderId() != null) {
+            if (facturaComercialRepository == null) {
+                throw new IllegalStateException("FacturaComercialRepository not available");
+            }
+            order = facturaComercialRepository.findById(request.existingOrderId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Commercial invoice not found with id: " + request.existingOrderId()));
+            Long orderCompanyId = order.getCompany() != null ? order.getCompany().getId() : null;
+            if (orderCompanyId != null && !orderCompanyId.equals(company.getId())) {
+                throw new IllegalArgumentException(
+                        "La orden seleccionada pertenece a otra empresa.");
+            }
+            createdNewOrder = false;
+        } else {
+            if (commercialInvoiceService == null) {
+                throw new IllegalStateException("CommercialInvoiceService not available");
+            }
+            String condition = request.condition() == null
+                    ? ""
+                    : request.condition().trim().toUpperCase(Locale.ROOT);
+            String modalidad;
+            String estadoCobro;
+            switch (condition) {
+                case "PAID" -> {
+                    if (!canManageFinance) {
+                        throw new AccessDeniedException(
+                                "Solo Administrador o Finanzas pueden marcar una orden nueva como pagada al 100 %.");
+                    }
+                    modalidad = "VENTA";
+                    estadoCobro = "PAGADO";
+                }
+                case "PENDING" -> {
+                    modalidad = "VENTA";
+                    estadoCobro = hasPayments ? "PAGO_PARCIAL" : "PENDIENTE_PAGO";
+                }
+                case "CONSIGNMENT" -> {
+                    if (hasPayments) {
+                        throw new IllegalArgumentException(
+                                "Las órdenes en consignación no aceptan pagos al asignar.");
+                    }
+                    modalidad = "CONSIGNACION";
+                    estadoCobro = "POR_FACTURAR";
+                }
+                default -> throw new IllegalArgumentException(
+                        "Condición comercial inválida. Usa PAID, PENDING o CONSIGNMENT.");
+            }
+            CommercialInvoiceRequest invoiceReq = CommercialInvoiceRequest.builder()
+                    .empresaId(company.getId())
+                    .numeroFactura(canManageFinance ? trimToNull(request.numeroFactura()) : null)
+                    .montoTotal(canManageFinance ? request.montoTotal() : null)
+                    .modalidad(modalidad)
+                    .estadoCobro(estadoCobro)
+                    .build();
+            order = commercialInvoiceService.createEntity(invoiceReq);
+            createdNewOrder = true;
+        }
+
+        boolean fullyPaid = "PAGADO".equalsIgnoreCase(order.getEstadoCobro());
+        PrinterStatus targetStatus = fullyPaid ? PrinterStatus.ASIGNADA : PrinterStatus.EN_CONSIGNACION;
+        for (Printer printer : printers) {
+            printer.setDistributor(distributor);
+            printer.setFacturaComercial(order);
+            printer.setPaid(fullyPaid);
+            printer.setStatus(targetStatus);
+        }
+        List<Printer> savedPrinters = repository.saveAll(printers);
+
+        int paymentsCreated = 0;
+        if (hasPayments) {
+            if (pagoComercialRepository == null) {
+                throw new IllegalStateException("PagoComercialRepository not available");
+            }
+            for (AssignmentPaymentRequest draft : payments) {
+                pagoComercialRepository.save(toBatchPayment(order, draft, actor));
+                paymentsCreated++;
+            }
+        }
+
+        List<PrinterResponse> responses = savedPrinters.stream()
+                .map(this::toResponse)
+                .toList();
+
+        return new PrinterBatchAssignResponse(
+                order.getId(),
+                order.getNumeroFactura(),
+                order.getModalidad(),
+                order.getEstadoCobro(),
+                createdNewOrder,
+                responses.size(),
+                paymentsCreated,
+                responses);
+    }
+
+    private PagoComercial toBatchPayment(
+            FacturaComercial order,
+            AssignmentPaymentRequest draft,
+            User registrar) {
+        if (draft == null || draft.metodoBanco() == null || draft.metodoBanco().isBlank()) {
+            throw new IllegalArgumentException("El método de pago es obligatorio.");
+        }
+        String method = draft.metodoBanco().trim().toUpperCase(Locale.ROOT);
+        if (!BATCH_PAYMENT_METHODS.contains(method)) {
+            throw new IllegalArgumentException("Método de pago no válido.");
+        }
+        if (draft.monto() != null && draft.monto().signum() < 0) {
+            throw new IllegalArgumentException("El monto del pago no puede ser negativo.");
+        }
+        PagoComercial payment = new PagoComercial();
+        payment.setFacturaComercial(order);
+        payment.setMetodoBanco(method);
+        payment.setReferencia(trimToNull(draft.referencia()));
+        payment.setMonto(draft.monto());
+        payment.setCuentaDestino(trimToNull(draft.cuentaDestino()));
+        payment.setFechaPago(draft.fechaPago() != null ? draft.fechaPago() : LocalDate.now());
+        payment.setNotas(trimToNull(draft.notas()));
+        payment.setRegisteredBy(registrar);
+        return payment;
+    }
 
     private static String trimToNull(String value) {
         if (value == null) {

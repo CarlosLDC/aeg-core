@@ -98,7 +98,7 @@ public class SecurityScopeService {
 	public BranchScope resolveBranchScope() {
 		User user = currentUser();
 		return switch (user.getRole()) {
-			case ADMIN, SENIAT, FINANCE -> BranchScope.all();
+			case ADMIN, SENIAT, FINANCE, SUPPORT -> BranchScope.all();
 			case DISTRIBUTOR -> {
 				if (user.getDistributorId() == null) {
 					yield BranchScope.none();
@@ -143,7 +143,7 @@ public class SecurityScopeService {
 
 	public void assertBranchReadable(Long branchId) {
 		User user = currentUser();
-		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE || user.getRole() == Role.SUPPORT) {
 			return;
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -184,10 +184,10 @@ public class SecurityScopeService {
 
 	public void assertCanLinkClientToBranch(Long branchId, Long distributorId) {
 		User user = currentUser();
-		if (user.getRole() != Role.ADMIN) {
+		if (user.getRole() != Role.ADMIN && user.getRole() != Role.SUPPORT) {
 			clientBranchLinkPolicy.assertFieldUserMayLinkClient(branchId, distributorId);
 		}
-		if (user.getRole() == Role.ADMIN) {
+		if (user.getRole() == Role.ADMIN || user.getRole() == Role.SUPPORT) {
 			return;
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -215,7 +215,7 @@ public class SecurityScopeService {
 
 	public void assertPrinterInScope(Printer printer) {
 		User user = currentUser();
-		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE || user.getRole() == Role.SUPPORT) {
 			return;
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -324,7 +324,7 @@ public class SecurityScopeService {
 
 	public List<Printer> findVisiblePrinters() {
 		User user = currentUser();
-		if (isGlobalReader() || user.getRole() == Role.FINANCE) {
+		if (isGlobalReader() || user.getRole() == Role.FINANCE || user.getRole() == Role.SUPPORT) {
 			return printerRepository.findAll();
 		}
 		if (Role.isDistributorScoped(user.getRole())) {
@@ -345,7 +345,7 @@ public class SecurityScopeService {
 		if (isGlobalReader()) {
 			return sealRepository.findAll();
 		}
-		if (currentUser().getRole() == Role.FINANCE) {
+		if (currentUser().getRole() == Role.FINANCE || currentUser().getRole() == Role.SUPPORT) {
 			return List.of();
 		}
 		if (Role.isServiceCenterStaff(currentUser())) {
@@ -366,7 +366,7 @@ public class SecurityScopeService {
 		if (isGlobalReader()) {
 			return;
 		}
-		if (currentUser().getRole() == Role.FINANCE) {
+		if (currentUser().getRole() == Role.FINANCE || currentUser().getRole() == Role.SUPPORT) {
 			throw new AccessDeniedException("Not allowed to access this seal");
 		}
 		if (Role.isServiceCenterStaff(currentUser())) {

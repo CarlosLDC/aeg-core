@@ -44,7 +44,9 @@ public class CompanyServiceImpl implements CompanyService {
     @Transactional(readOnly = true)
     public List<CompanyResponse> findAll() {
         User currentUser = securityScope.currentUser();
-        if (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.FINANCE) {
+        if (currentUser.getRole() == Role.ADMIN
+                || currentUser.getRole() == Role.FINANCE
+                || currentUser.getRole() == Role.SUPPORT) {
             return repository.findAll().stream().map(this::toResponse).toList();
         }
         BranchScope scope = securityScope.resolveBranchScope();
@@ -75,6 +77,7 @@ public class CompanyServiceImpl implements CompanyService {
         User currentUser = securityScope.currentUser();
         if (currentUser.getRole() != Role.ADMIN
                 && currentUser.getRole() != Role.FINANCE
+                && currentUser.getRole() != Role.SUPPORT
                 && !Role.isDistributorScoped(currentUser.getRole())) {
             return Optional.empty();
         }
@@ -139,7 +142,9 @@ public class CompanyServiceImpl implements CompanyService {
 
     private void assertCompanyReadable(Long companyId) {
         User currentUser = securityScope.currentUser();
-        if (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.FINANCE) {
+        if (currentUser.getRole() == Role.ADMIN
+                || currentUser.getRole() == Role.FINANCE
+                || currentUser.getRole() == Role.SUPPORT) {
             return;
         }
         BranchScope scope = securityScope.resolveBranchScope();

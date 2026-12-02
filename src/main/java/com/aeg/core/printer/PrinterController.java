@@ -17,6 +17,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.aeg.core.printer.dto.AssignableOrderOptionResponse;
+import com.aeg.core.printer.dto.PrinterBatchAssignRequest;
+import com.aeg.core.printer.dto.PrinterBatchAssignResponse;
 import com.aeg.core.printer.dto.PrinterDeleteImpactResponse;
 import com.aeg.core.printer.dto.PrinterDispositionRequest;
 import com.aeg.core.printer.dto.PrinterEnajenacionAuthorizeRequest;
@@ -64,6 +67,16 @@ public class PrinterController {
     @PutMapping("/{id}")
     public PrinterResponse update(@PathVariable Long id, @Valid @RequestBody PrinterRequest request) {
         return service.update(id, request);
+    }
+
+    @GetMapping("/assignable-orders")
+    public List<AssignableOrderOptionResponse> findAssignableOrders(@RequestParam Long distributorId) {
+        return service.findAssignableOrders(distributorId);
+    }
+
+    @PostMapping("/assign-batch")
+    public PrinterBatchAssignResponse assignBatch(@Valid @RequestBody PrinterBatchAssignRequest request) {
+        return service.assignBatch(request);
     }
 
     @PatchMapping("/{id}/software")

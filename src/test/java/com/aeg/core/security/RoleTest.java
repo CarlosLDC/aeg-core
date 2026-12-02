@@ -62,7 +62,10 @@ class RoleTest {
     void panelRolesExcludeServiceCenterTechnicians() {
         assertThat(Role.isPanelRole(Role.ADMIN)).isTrue();
         assertThat(Role.isPanelRole(Role.FINANCE)).isTrue();
+        assertThat(Role.isPanelRole(Role.SUPPORT)).isTrue();
         assertThat(Role.isPanelRole(Role.DISTRIBUTOR)).isTrue();
         assertThat(Role.isPanelRole(Role.TECHNICIAN)).isFalse();
+        assertThat(Role.canWriteTechnicalService(Role.SUPPORT)).isFalse();
+        assertThat(Role.canWriteAnnualInspection(Role.SUPPORT)).isFalse();
     }
 }
