@@ -65,4 +65,12 @@ public interface TechnicalServiceVisitRepository extends JpaRepository<Technical
 			"removedSeal"
 	})
 	List<TechnicalServiceVisit> findByPrinter_IdOrderByCreatedAtAsc(Long printerId);
+
+	@Query("""
+			SELECT v FROM TechnicalServiceVisit v
+			JOIN FETCH v.printer
+			JOIN FETCH v.reviewedByUser
+			ORDER BY v.requestDate ASC, v.id ASC
+			""")
+	List<TechnicalServiceVisit> findAllForReport();
 }

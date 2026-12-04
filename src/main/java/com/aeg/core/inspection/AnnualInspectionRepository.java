@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface AnnualInspectionRepository extends JpaRepository<AnnualInspection, Long> {
 
@@ -19,4 +20,12 @@ public interface AnnualInspectionRepository extends JpaRepository<AnnualInspecti
 	List<AnnualInspection> findByPrinter_IdAndMqttRegistroImpresoraIgnoreCase(
 			Long printerId,
 			String mqttRegistroImpresora);
+
+	@Query("""
+			SELECT i FROM AnnualInspection i
+			JOIN FETCH i.printer
+			JOIN FETCH i.inspectorUser
+			ORDER BY i.inspectionDate ASC, i.id ASC
+			""")
+	List<AnnualInspection> findAllForReport();
 }

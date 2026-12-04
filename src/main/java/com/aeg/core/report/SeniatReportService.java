@@ -1,0 +1,216 @@
+package com.aeg.core.report;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.aeg.core.branch.Branch;
+import com.aeg.core.client.Client;
+import com.aeg.core.company.Company;
+import com.aeg.core.company.OrganizationType;
+import com.aeg.core.distributor.Distributor;
+import com.aeg.core.distributor.DistributorRepository;
+import com.aeg.core.fiscalbook.AegManufacturerProfile;
+import com.aeg.core.inspection.AnnualInspection;
+import com.aeg.core.inspection.AnnualInspectionRepository;
+import com.aeg.core.printer.Printer;
+import com.aeg.core.printer.PrinterRepository;
+import com.aeg.core.printer.PrinterStatus;
+import com.aeg.core.report.ReportRows.DistributorRow;
+import com.aeg.core.report.ReportRows.EnajenacionRow;
+import com.aeg.core.report.ReportRows.InspectionRow;
+import com.aeg.core.report.ReportRows.InventoryCounts;
+import com.aeg.core.report.ReportRows.SoftwareRow;
+import com.aeg.core.software.Software;
+import com.aeg.core.software.SoftwareRepository;
+import com.aeg.core.technicalservice.TechnicalServiceVisit;
+import com.aeg.core.technicalservice.TechnicalServiceVisitRepository;
+
+@Service
+public class SeniatReportService {
+
+    private static final List<PrinterStatus> DISPOSED = List.of(PrinterStatus.ENAJENADA, PrinterStatus.A_CREDITO);
+
+    private final PrinterRepository printerRepository;
+    private final DistributorRepository distributorRepository;
+    private final AnnualInspectionRepository annualInspectionRepository;
+    private final TechnicalServiceVisitRepository technicalServiceVisitRepository;
+    private final SoftwareRepository softwareRepository;
+
+    public SeniatReportService(
+            PrinterRepository printerRepository,
+            DistributorRepository distributorRepository,
+            AnnualInspectionRepository annualInspectionRepository,
+            TechnicalServiceVisitRepository technicalServiceVisitRepository,
+            SoftwareRepository softwareRepository) {
+        this.printerRepository = printerRepository;
+        this.distributorRepository = distributorRepository;
+        this.annualInspectionRepository = annualInspectionRepository;
+        this.technicalServiceVisitRepository = technicalServiceVisitRepository;
+        this.softwareRepository = softwareRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] weekly(LocalDate from, LocalDate to) {
+        ReportWindows.requireRange(from, to);
+        List<EnajenacionRow> sales = disposedRows().stream()
+                .filter(row -> ReportWindows.inInclusiveRange(row.operationDate(), from, to))
+                .sorted(byDateThenSerial())
+                .toList();
+        return WeeklyReportWorkbook.write(from, to, sales, inventory(), activeDistributors());
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] monthly(String period) {
+        YearMonth month = ReportWindows.requirePeriod(period);
+        List<EnajenacionRow> sales = disposedRows().stream()
+                .filter(row -> ReportWindows.inMonth(row.operationDate(), month))
+                .toList();
+        String xml = MonthlyReportXml.write(MonthlyReportGroups.group(sales), month.toString());
+        return xml.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] seniat() {
+        List<EnajenacionRow> equipment = disposedRows().stream()
+                .sorted(Comparator.comparing(EnajenacionRow::fiscalSerial, Comparator.nullsLast(String::compareTo)))
+                .toList();
+        return SeniatReportWorkbook.write(equipment, inspections(), activeDistributors(), softwareRows());
+    }
+
+    private List<EnajenacionRow> disposedRows() {
+        return printerRepository.findDisposedForReports(DISPOSED).stream()
+                .map(SeniatReportService::toRow)
+                .toList();
+    }
+
+    private InventoryCounts inventory() {
+        long warehouse = printerRepository.countByStatus(PrinterStatus.DE_FABRICA)
+                + printerRepository.countByStatus(PrinterStatus.SIN_ASIGNAR);
+        long atDistributors = printerRepository.countByStatus(PrinterStatus.ASIGNADA)
+                + printerRepository.countByStatus(PrinterStatus.EN_CONSIGNACION);
+        return new InventoryCounts(warehouse, atDistributors);
+    }
+
+    private List<DistributorRow> activeDistributors() {
+        LocalDate today = LocalDate.now(ReportWindows.ZONE);
+        return distributorRepository.findAllWithBranchAndCompany().stream()
+                .filter(distributor -> ReportWindows.isDistributorActive(distributor.getExclusionDate(), today))
+                .map(SeniatReportService::toDistributor)
+                .sorted(Comparator.comparing(DistributorRow::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    private List<InspectionRow> inspections() {
+        List<InspectionRow> rows = new ArrayList<>();
+        for (AnnualInspection inspection : annualInspectionRepository.findAllForReport()) {
+            rows.add(new InspectionRow(
+                    serialOf(inspection.getPrinter()),
+                    "01",
+                    "Inspección anual",
+                    inspection.getInspectionDate(),
+                    inspection.getInspectorUser() == null ? "" : ReportSheets.blank(inspection.getInspectorUser().getName()),
+                    ReportSheets.blank(inspection.getNotes())));
+        }
+        for (TechnicalServiceVisit visit : technicalServiceVisitRepository.findAllForReport()) {
+            rows.add(new InspectionRow(
+                    serialOf(visit.getPrinter()),
+                    "02",
+                    "Servicio técnico",
+                    visit.getRequestDate(),
+                    visit.getReviewedByUser() == null ? "" : ReportSheets.blank(visit.getReviewedByUser().getName()),
+                    ReportSheets.blank(visit.getNotes())));
+        }
+        rows.sort(Comparator
+                .comparing(InspectionRow::date, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(InspectionRow::serial, Comparator.nullsLast(String::compareTo)));
+        return rows;
+    }
+
+    private List<SoftwareRow> softwareRows() {
+        return softwareRepository.findAll().stream()
+                .map(SeniatReportService::toSoftware)
+                .sorted(Comparator.comparing(SoftwareRow::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    private static EnajenacionRow toRow(Printer printer) {
+        Client client = printer.getClient();
+        Branch clientBranch = client == null ? null : client.getBranch();
+        Company clientCompany = clientBranch == null ? null : clientBranch.getCompany();
+        Distributor distributor = printer.getDistributor();
+        Branch distributorBranch = distributor == null ? null : distributor.getBranch();
+        Company distributorCompany = distributorBranch == null ? null : distributorBranch.getCompany();
+        String distributorRif = distributorCompany == null ? "" : ReportSheets.blank(distributorCompany.getRif());
+        boolean factory = distributorCompany != null
+                && distributorCompany.getOrganizationType() == OrganizationType.FACTORY;
+        boolean direct = distributor == null
+                || factory
+                || ReportWindows.sameRif(distributorRif, AegManufacturerProfile.RIF);
+        String invoice = printer.getFacturaComercial() == null
+                ? ""
+                : ReportSheets.blank(printer.getFacturaComercial().getNumeroFactura());
+        return new EnajenacionRow(
+                ReportSheets.blank(printer.getFiscalSerial()),
+                printer.getModel() == null ? "" : ReportSheets.blank(printer.getModel().getModelCode()),
+                ReportWindows.operationDate(printer.getInstallationDate(), printer.getEnajenacionAutorizadaAt()),
+                clientCompany == null ? "" : ReportSheets.blank(clientCompany.getBusinessName()),
+                clientCompany == null ? "" : ReportSheets.blank(clientCompany.getRif()),
+                clientBranch == null ? "" : ReportSheets.blank(clientBranch.getAddress()),
+                clientBranch == null ? "" : ReportSheets.blank(clientBranch.getState()),
+                distributorCompany == null ? "" : ReportSheets.blank(distributorCompany.getBusinessName()),
+                distributorRif,
+                direct,
+                printer.getFinalSalePrice(),
+                invoice);
+    }
+
+    private static DistributorRow toDistributor(Distributor distributor) {
+        Branch branch = distributor.getBranch();
+        Company company = branch == null ? null : branch.getCompany();
+        return new DistributorRow(
+                company == null ? "" : ReportSheets.blank(company.getBusinessName()),
+                company == null ? "" : ReportSheets.blank(company.getRif()),
+                branch == null ? "" : ReportSheets.blank(branch.getCity()),
+                branch == null ? "" : ReportSheets.blank(branch.getState()),
+                branch == null ? "" : ReportSheets.blank(branch.getAddress()),
+                branch == null ? "" : ReportSheets.blank(branch.getPhone()));
+    }
+
+    private static SoftwareRow toSoftware(Software software) {
+        LocalDate integrated = software.getCreatedAt() == null
+                ? null
+                : software.getCreatedAt().atZoneSameInstant(ReportWindows.ZONE).toLocalDate();
+        return new SoftwareRow(
+                ReportSheets.blank(software.getName()),
+                ReportSheets.blank(software.getDeveloperName()),
+                ReportSheets.blank(software.getDeveloperRif()),
+                ReportSheets.blank(software.getVersion()),
+                integrated,
+                join(software.getOperatingSystems()),
+                join(software.getProgrammingLanguages()));
+    }
+
+    private static String join(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        return String.join(", ", values);
+    }
+
+    private static String serialOf(Printer printer) {
+        return printer == null ? "" : ReportSheets.blank(printer.getFiscalSerial());
+    }
+
+    private static Comparator<EnajenacionRow> byDateThenSerial() {
+        return Comparator
+                .comparing(EnajenacionRow::operationDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(EnajenacionRow::fiscalSerial, Comparator.nullsLast(String::compareTo));
+    }
+}

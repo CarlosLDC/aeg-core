@@ -58,6 +58,22 @@ public interface PrinterRepository extends JpaRepository<Printer, Long> {
 
     List<Printer> findByStatus(PrinterStatus status);
 
+    long countByStatus(PrinterStatus status);
+
+    @Query("""
+            SELECT DISTINCT p FROM Printer p
+            LEFT JOIN FETCH p.model
+            LEFT JOIN FETCH p.client c
+            LEFT JOIN FETCH c.branch cb
+            LEFT JOIN FETCH cb.company
+            LEFT JOIN FETCH p.distributor d
+            LEFT JOIN FETCH d.branch db
+            LEFT JOIN FETCH db.company
+            LEFT JOIN FETCH p.facturaComercial
+            WHERE p.status IN :statuses
+            """)
+    List<Printer> findDisposedForReports(@Param("statuses") Collection<PrinterStatus> statuses);
+
     @Query("""
             SELECT p FROM Printer p
             WHERE (p.client IS NOT NULL AND p.client.branch.id IN :branchIds)
