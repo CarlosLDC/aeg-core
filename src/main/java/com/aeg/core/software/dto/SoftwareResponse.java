@@ -13,5 +13,8 @@ public record SoftwareResponse(
         String developerRif,
         String developerName,
         boolean external,
-        List<SoftwareDistributorResponse> distributors
+        List<SoftwareDistributorResponse> distributors,
+        String contactName,
+        String contactEmail,
+        String contactPhone
 ) {}

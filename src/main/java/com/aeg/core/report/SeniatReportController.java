@@ -24,12 +24,18 @@ public class SeniatReportController {
         this.service = service;
     }
 
+    @GetMapping("/settings")
+    public ReportSettingsResponse settings() {
+        return new ReportSettingsResponse(service.customsInventory());
+    }
+
     @GetMapping("/weekly")
     public ResponseEntity<byte[]> weekly(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer customs) {
         String filename = "reporte-semanal-" + from + "_" + to + ".xlsx";
-        return file(service.weekly(from, to), filename, XLSX);
+        return file(service.weekly(from, to, customs), filename, XLSX);
     }
 
     @GetMapping(value = "/monthly", produces = MediaType.APPLICATION_XML_VALUE)

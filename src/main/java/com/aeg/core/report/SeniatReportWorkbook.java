@@ -15,6 +15,8 @@ import com.aeg.core.report.ReportRows.DistributorRow;
 import com.aeg.core.report.ReportRows.EnajenacionRow;
 import com.aeg.core.report.ReportRows.InspectionRow;
 import com.aeg.core.report.ReportRows.SoftwareRow;
+import com.aeg.core.report.ReportRows.SparePartRow;
+import com.aeg.core.report.ReportRows.TransmissionRow;
 
 public final class SeniatReportWorkbook {
 
@@ -30,6 +32,8 @@ public final class SeniatReportWorkbook {
     public static byte[] write(
             List<EnajenacionRow> equipment,
             List<InspectionRow> inspections,
+            List<SparePartRow> parts,
+            List<TransmissionRow> transmission,
             List<DistributorRow> distributors,
             List<SoftwareRow> software) {
         try (XSSFWorkbook workbook = new XSSFWorkbook();
@@ -37,11 +41,8 @@ public final class SeniatReportWorkbook {
             CellStyle header = ReportSheets.headerStyle(workbook);
             writeEquipment(workbook, header, equipment);
             writeInspections(workbook, header, inspections);
-            writeHeaderOnly(workbook, header, "3. PARTES Y REPUESTOS",
-                    "Código", "Descripción", "Cantidad Disponible", "Unidad", "Observaciones");
-            writeHeaderOnly(workbook, header, "4. ESTATUS TRANSMISION",
-                    "Serial", "Modelo", "Último Z Emitido (Nro)", "Fecha Z Emitido",
-                    "Último Z Transmitido (Nro)", "Fecha Z Transmitido", "Respuesta SENIAT");
+            writeParts(workbook, header, parts);
+            writeTransmission(workbook, header, transmission);
             writeDistributors(workbook, header, distributors);
             writeSoftware(workbook, header, software);
             writeSerialCriterion(workbook, header);
@@ -120,9 +121,45 @@ public final class SeniatReportWorkbook {
             ReportSheets.text(excel, 4, ReportWindows.formatIso(row.integratedOn()));
             ReportSheets.text(excel, 5, row.operatingSystems());
             ReportSheets.text(excel, 6, row.languages());
-            ReportSheets.text(excel, 7, "");
-            ReportSheets.text(excel, 8, "");
-            ReportSheets.text(excel, 9, "");
+            ReportSheets.text(excel, 7, row.contactName());
+            ReportSheets.text(excel, 8, row.contactEmail());
+            ReportSheets.text(excel, 9, row.contactPhone());
+        }
+    }
+
+    private static void writeParts(XSSFWorkbook workbook, CellStyle header, List<SparePartRow> parts) {
+        Sheet sheet = workbook.createSheet("3. PARTES Y REPUESTOS");
+        headerRow(sheet, header, "Código", "Descripción", "Cantidad Disponible", "Unidad", "Observaciones");
+        int rowIndex = 1;
+        for (SparePartRow row : parts) {
+            Row excel = sheet.createRow(rowIndex++);
+            ReportSheets.text(excel, 0, row.code());
+            ReportSheets.text(excel, 1, row.description());
+            ReportSheets.number(excel, 2, row.quantity());
+            ReportSheets.text(excel, 3, row.unit());
+            ReportSheets.text(excel, 4, row.notes());
+        }
+    }
+
+    private static void writeTransmission(XSSFWorkbook workbook, CellStyle header, List<TransmissionRow> transmission) {
+        Sheet sheet = workbook.createSheet("4. ESTATUS TRANSMISION");
+        headerRow(sheet, header,
+                "Serial", "Modelo", "Último Z Emitido (Nro)", "Fecha Z Emitido",
+                "Último Z Transmitido (Nro)", "Fecha Z Transmitido", "Respuesta SENIAT");
+        int rowIndex = 1;
+        for (TransmissionRow row : transmission) {
+            Row excel = sheet.createRow(rowIndex++);
+            ReportSheets.text(excel, 0, row.serial());
+            ReportSheets.text(excel, 1, row.model());
+            if (row.emittedNumber() == null) {
+                ReportSheets.text(excel, 2, "");
+            } else {
+                ReportSheets.number(excel, 2, row.emittedNumber());
+            }
+            ReportSheets.text(excel, 3, ReportWindows.formatIso(row.emittedDate()));
+            ReportSheets.text(excel, 4, "");
+            ReportSheets.text(excel, 5, "");
+            ReportSheets.text(excel, 6, "");
         }
     }
 
@@ -133,11 +170,6 @@ public final class SeniatReportWorkbook {
         ReportSheets.text(sheet.createRow(2), 0, SERIAL_CRITERION, wrap);
         sheet.setColumnWidth(0, 120 * 256);
         sheet.getRow(2).setHeightInPoints(72);
-    }
-
-    private static void writeHeaderOnly(XSSFWorkbook workbook, CellStyle header, String name, String... columns) {
-        Sheet sheet = workbook.createSheet(name);
-        headerRow(sheet, header, columns);
     }
 
     private static void headerRow(Sheet sheet, CellStyle header, String... columns) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -88,7 +89,10 @@ class SoftwareModificationRequestServiceImplTest {
                 "Dev Corp",
                 "J-12345678-9",
                 true,
-                List.of(1L));
+                List.of(1L),
+                "Ana",
+                "ana@example.com",
+                "0414");
 
         when(softwareRepository.existsByNameIgnoreCaseAndVersionIgnoreCase("Sistema POS", "1.0.0")).thenReturn(false);
         when(repository.findFirstByTargetTypeAndTargetIdAndStatusOrderByCreatedAtDesc(
@@ -117,12 +121,15 @@ class SoftwareModificationRequestServiceImplTest {
         assertThat(saved.getActionType()).isEqualTo(ModificationActionType.CREATE);
         assertThat(saved.getRequestedBy()).isEqualTo(currentUser);
         assertThat(saved.getStatus()).isEqualTo(ModificationRequestStatus.PENDING);
+        assertThat(saved.getProposedData()).containsEntry("contactName", "Ana");
+        assertThat(saved.getProposedData()).containsEntry("contactEmail", "ana@example.com");
+        assertThat(saved.getProposedData()).containsEntry("contactPhone", "0414");
     }
 
     @Test
     void createRequest_failsWhenSoftwareAlreadyExists() {
         SoftwareModificationCreateRequest request = new SoftwareModificationCreateRequest(
-                50L, "Existing SW", "1.0.0", null, null, null, null, null, null);
+                50L, "Existing SW", "1.0.0", null, null, null, null, null, null, null, null, null);
 
         when(softwareRepository.existsByNameIgnoreCaseAndVersionIgnoreCase("Existing SW", "1.0.0")).thenReturn(true);
 
@@ -160,7 +167,7 @@ class SoftwareModificationRequestServiceImplTest {
 
         SoftwareResponse swResponse = new SoftwareResponse(
                 33L, "FacturaPlus", "2.0.0", null, List.of("C#"), List.of("Windows"),
-                "J-99999999-9", "Soft SA", true, List.of());
+                "J-99999999-9", "Soft SA", true, List.of(), null, null, null);
         when(softwareService.create(any(SoftwareRequest.class))).thenReturn(swResponse);
         when(softwareRepository.findById(33L)).thenReturn(Optional.of(createdSoftware));
         when(repository.save(any(ModificationRequest.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -169,8 +176,51 @@ class SoftwareModificationRequestServiceImplTest {
 
         assertThat(response.status()).isEqualTo(ModificationRequestStatus.APPROVED);
         assertThat(printer.getSoftware()).isEqualTo(createdSoftware);
+        ArgumentCaptor<SoftwareRequest> requestCaptor = ArgumentCaptor.forClass(SoftwareRequest.class);
+        verify(softwareService).create(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().contactName()).isNull();
+        assertThat(requestCaptor.getValue().contactEmail()).isNull();
+        assertThat(requestCaptor.getValue().contactPhone()).isNull();
         verify(printerRepository).save(printer);
         verify(repository).save(mr);
+    }
+
+    @Test
+    void approve_keepsExistingContactWhenRequestOmitsIt() {
+        ModificationRequest mr = new ModificationRequest();
+        mr.setId(103L);
+        mr.setTargetType(ModificationTargetType.SOFTWARE);
+        mr.setTargetId(50L);
+        mr.setActionType(ModificationActionType.CREATE);
+        mr.setStatus(ModificationRequestStatus.PENDING);
+        mr.setProposedData(Map.of(
+                "name", "FacturaPlus",
+                "version", "2.0.0",
+                "external", false,
+                "programmingLanguages", List.of(),
+                "operatingSystems", List.of(),
+                "distributorCompanyIds", List.of()));
+        mr.setRequestedBy(currentUser);
+
+        Software existing = new Software();
+        existing.setId(9L);
+        existing.setName("FacturaPlus");
+        existing.setContactName("Ana");
+        existing.setContactEmail("ana@example.com");
+        existing.setContactPhone("0414");
+
+        when(repository.findById(103L)).thenReturn(Optional.of(mr));
+        when(softwareRepository.findByNameIgnoreCaseAndVersionIgnoreCase("FacturaPlus", "2.0.0"))
+                .thenReturn(Optional.of(existing));
+        when(repository.save(any(ModificationRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.approve(103L);
+
+        assertThat(existing.getContactName()).isEqualTo("Ana");
+        assertThat(existing.getContactEmail()).isEqualTo("ana@example.com");
+        assertThat(existing.getContactPhone()).isEqualTo("0414");
+        assertThat(printer.getSoftware()).isEqualTo(existing);
+        verify(softwareService, never()).create(any());
     }
 
     @Test

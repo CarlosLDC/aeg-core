@@ -46,6 +46,7 @@ public class SoftwareServiceImpl implements SoftwareService {
         s.setProgrammingLanguages(request.programmingLanguages() == null ? java.util.Collections.emptyList() : request.programmingLanguages());
         s.setOperatingSystems(request.operatingSystems() == null ? java.util.Collections.emptyList() : request.operatingSystems());
         applyDeveloper(s, request);
+        applyContact(s, request);
         applyDistributors(s, request.distributorCompanyIds());
         return toResponse(repository.save(s));
     }
@@ -58,6 +59,7 @@ public class SoftwareServiceImpl implements SoftwareService {
         s.setProgrammingLanguages(request.programmingLanguages() == null ? java.util.Collections.emptyList() : request.programmingLanguages());
         s.setOperatingSystems(request.operatingSystems() == null ? java.util.Collections.emptyList() : request.operatingSystems());
         applyDeveloper(s, request);
+        applyContact(s, request);
         if (request.distributorCompanyIds() != null) {
             applyDistributors(s, request.distributorCompanyIds());
         }
@@ -101,6 +103,20 @@ public class SoftwareServiceImpl implements SoftwareService {
         s.setExternal(Boolean.TRUE.equals(request.external()));
     }
 
+    private void applyContact(Software s, SoftwareRequest request) {
+        s.setContactName(blankToNull(request.contactName()));
+        s.setContactEmail(blankToNull(request.contactEmail()));
+        s.setContactPhone(blankToNull(request.contactPhone()));
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private void applyDistributors(Software s, List<Long> distributorCompanyIds) {
         if (distributorCompanyIds == null || distributorCompanyIds.isEmpty()) {
             s.getDistributors().clear();
@@ -136,6 +152,9 @@ public class SoftwareServiceImpl implements SoftwareService {
                 s.getDeveloperRif(),
                 s.getDeveloperName(),
                 s.isExternal(),
-                distributors);
+                distributors,
+                s.getContactName(),
+                s.getContactEmail(),
+                s.getContactPhone());
     }
 }

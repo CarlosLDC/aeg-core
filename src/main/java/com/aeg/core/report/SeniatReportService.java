@@ -27,8 +27,13 @@ import com.aeg.core.report.ReportRows.EnajenacionRow;
 import com.aeg.core.report.ReportRows.InspectionRow;
 import com.aeg.core.report.ReportRows.InventoryCounts;
 import com.aeg.core.report.ReportRows.SoftwareRow;
+import com.aeg.core.report.ReportRows.SparePartRow;
+import com.aeg.core.report.ReportRows.TransmissionRow;
+import com.aeg.core.report.TransmissionSelection.VisitMark;
 import com.aeg.core.software.Software;
 import com.aeg.core.software.SoftwareRepository;
+import com.aeg.core.sparepart.SparePart;
+import com.aeg.core.sparepart.SparePartRepository;
 import com.aeg.core.technicalservice.TechnicalServiceVisit;
 import com.aeg.core.technicalservice.TechnicalServiceVisitRepository;
 
@@ -42,28 +47,42 @@ public class SeniatReportService {
     private final AnnualInspectionRepository annualInspectionRepository;
     private final TechnicalServiceVisitRepository technicalServiceVisitRepository;
     private final SoftwareRepository softwareRepository;
+    private final SparePartRepository sparePartRepository;
+    private final ReportParametersRepository reportParametersRepository;
 
     public SeniatReportService(
             PrinterRepository printerRepository,
             DistributorRepository distributorRepository,
             AnnualInspectionRepository annualInspectionRepository,
             TechnicalServiceVisitRepository technicalServiceVisitRepository,
-            SoftwareRepository softwareRepository) {
+            SoftwareRepository softwareRepository,
+            SparePartRepository sparePartRepository,
+            ReportParametersRepository reportParametersRepository) {
         this.printerRepository = printerRepository;
         this.distributorRepository = distributorRepository;
         this.annualInspectionRepository = annualInspectionRepository;
         this.technicalServiceVisitRepository = technicalServiceVisitRepository;
         this.softwareRepository = softwareRepository;
+        this.sparePartRepository = sparePartRepository;
+        this.reportParametersRepository = reportParametersRepository;
     }
 
     @Transactional(readOnly = true)
-    public byte[] weekly(LocalDate from, LocalDate to) {
+    public int customsInventory() {
+        return reportParametersRepository.findById((short) 1)
+                .map(ReportParameters::getCustomsInventory)
+                .orElse(0);
+    }
+
+    @Transactional
+    public byte[] weekly(LocalDate from, LocalDate to, Integer customs) {
         ReportWindows.requireRange(from, to);
+        int resolvedCustoms = resolveCustoms(customs);
         List<EnajenacionRow> sales = disposedRows().stream()
                 .filter(row -> ReportWindows.inInclusiveRange(row.operationDate(), from, to))
                 .sorted(byDateThenSerial())
                 .toList();
-        return WeeklyReportWorkbook.write(from, to, sales, inventory(), activeDistributors());
+        return WeeklyReportWorkbook.write(from, to, sales, inventory(resolvedCustoms), activeDistributors());
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +100,27 @@ public class SeniatReportService {
         List<EnajenacionRow> equipment = disposedRows().stream()
                 .sorted(Comparator.comparing(EnajenacionRow::fiscalSerial, Comparator.nullsLast(String::compareTo)))
                 .toList();
-        return SeniatReportWorkbook.write(equipment, inspections(), activeDistributors(), softwareRows());
+        return SeniatReportWorkbook.write(
+                equipment,
+                inspections(),
+                spareParts(),
+                transmission(equipment),
+                activeDistributors(),
+                softwareRows());
+    }
+
+    private int resolveCustoms(Integer customs) {
+        ReportParameters row = reportParametersRepository.findById((short) 1)
+                .orElseGet(ReportParameters::defaults);
+        if (customs == null) {
+            return row.getCustomsInventory();
+        }
+        if (customs < 0) {
+            throw new IllegalArgumentException("El inventario en aduanas no puede ser negativo.");
+        }
+        row.setCustomsInventory(customs);
+        reportParametersRepository.save(row);
+        return customs;
     }
 
     private List<EnajenacionRow> disposedRows() {
@@ -90,12 +129,29 @@ public class SeniatReportService {
                 .toList();
     }
 
-    private InventoryCounts inventory() {
+    private InventoryCounts inventory(int customs) {
         long warehouse = printerRepository.countByStatus(PrinterStatus.DE_FABRICA)
                 + printerRepository.countByStatus(PrinterStatus.SIN_ASIGNAR);
         long atDistributors = printerRepository.countByStatus(PrinterStatus.ASIGNADA)
                 + printerRepository.countByStatus(PrinterStatus.EN_CONSIGNACION);
-        return new InventoryCounts(warehouse, atDistributors);
+        return new InventoryCounts(warehouse, atDistributors, customs);
+    }
+
+    private List<SparePartRow> spareParts() {
+        return sparePartRepository.findAllByOrderByCodeAsc().stream()
+                .map(SeniatReportService::toSparePart)
+                .toList();
+    }
+
+    private List<TransmissionRow> transmission(List<EnajenacionRow> equipment) {
+        List<VisitMark> visits = technicalServiceVisitRepository.findAllForReport().stream()
+                .map(visit -> new VisitMark(
+                        serialOf(visit.getPrinter()),
+                        visit.getFinalZReport(),
+                        visit.getFinalZDate(),
+                        visit.getId() == null ? 0L : visit.getId()))
+                .toList();
+        return TransmissionSelection.select(equipment, visits);
     }
 
     private List<DistributorRow> activeDistributors() {
@@ -194,7 +250,19 @@ public class SeniatReportService {
                 ReportSheets.blank(software.getVersion()),
                 integrated,
                 join(software.getOperatingSystems()),
-                join(software.getProgrammingLanguages()));
+                join(software.getProgrammingLanguages()),
+                ReportSheets.blank(software.getContactName()),
+                ReportSheets.blank(software.getContactEmail()),
+                ReportSheets.blank(software.getContactPhone()));
+    }
+
+    private static SparePartRow toSparePart(SparePart part) {
+        return new SparePartRow(
+                ReportSheets.blank(part.getCode()),
+                ReportSheets.blank(part.getDescription()),
+                part.getQuantity(),
+                ReportSheets.blank(part.getUnit()),
+                ReportSheets.blank(part.getNotes()));
     }
 
     private static String join(List<String> values) {

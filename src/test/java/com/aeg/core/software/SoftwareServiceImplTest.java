@@ -58,7 +58,10 @@ class SoftwareServiceImplTest {
                 "Software Developer C.A.",
                 "J123456789",
                 true,
-                List.of(20L)
+                List.of(20L),
+                "  Ana Pérez  ",
+                " ana@example.com ",
+                " 0414-000 "
         );
 
         SoftwareResponse response = service.create(request);
@@ -72,6 +75,9 @@ class SoftwareServiceImplTest {
         assertThat(response.distributors()).hasSize(1);
         assertThat(response.distributors().get(0).id()).isEqualTo(20L);
         assertThat(response.distributors().get(0).rif()).isEqualTo("J-987654321");
+        assertThat(response.contactName()).isEqualTo("Ana Pérez");
+        assertThat(response.contactEmail()).isEqualTo("ana@example.com");
+        assertThat(response.contactPhone()).isEqualTo("0414-000");
     }
 
     @Test
@@ -84,7 +90,10 @@ class SoftwareServiceImplTest {
                 "Software Developer C.A.",
                 "J-50826625",
                 true,
-                List.of()
+                List.of(),
+                null,
+                null,
+                null
         );
 
         assertThatThrownBy(() -> service.create(request))

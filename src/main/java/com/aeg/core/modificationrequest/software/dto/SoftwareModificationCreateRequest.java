@@ -14,5 +14,8 @@ public record SoftwareModificationCreateRequest(
         String developerName,
         String developerRif,
         Boolean external,
-        List<Long> distributorCompanyIds
+        List<Long> distributorCompanyIds,
+        String contactName,
+        String contactEmail,
+        String contactPhone
 ) {}

@@ -41,6 +41,15 @@ public class Software {
     @Column(name = "rif_desarrollador")
     private String developerRif;
 
+    @Column(name = "contacto", length = 120)
+    private String contactName;
+
+    @Column(name = "email", length = 160)
+    private String contactEmail;
+
+    @Column(name = "telefono", length = 40)
+    private String contactPhone;
+
     @Column(name = "es_externo", nullable = false)
     private boolean external = false;
 
@@ -79,6 +88,15 @@ public class Software {
 
     public String getDeveloperRif() { return developerRif; }
     public void setDeveloperRif(String developerRif) { this.developerRif = developerRif; }
+
+    public String getContactName() { return contactName; }
+    public void setContactName(String contactName) { this.contactName = contactName; }
+
+    public String getContactEmail() { return contactEmail; }
+    public void setContactEmail(String contactEmail) { this.contactEmail = contactEmail; }
+
+    public String getContactPhone() { return contactPhone; }
+    public void setContactPhone(String contactPhone) { this.contactPhone = contactPhone; }
 
     public boolean isExternal() { return external; }
     public void setExternal(boolean external) { this.external = external; }

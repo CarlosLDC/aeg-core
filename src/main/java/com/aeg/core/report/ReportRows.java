@@ -74,10 +74,28 @@ public final class ReportRows {
             String version,
             LocalDate integratedOn,
             String operatingSystems,
-            String languages) {
+            String languages,
+            String contactName,
+            String contactEmail,
+            String contactPhone) {
     }
 
-    public record InventoryCounts(long warehouse, long atDistributors) {
+    public record SparePartRow(
+            String code,
+            String description,
+            int quantity,
+            String unit,
+            String notes) {
+    }
+
+    public record TransmissionRow(
+            String serial,
+            String model,
+            Integer emittedNumber,
+            LocalDate emittedDate) {
+    }
+
+    public record InventoryCounts(long warehouse, long atDistributors, long customs) {
     }
 
     public record MonthlyUser(String rif, String serial, LocalDate operationDate) {

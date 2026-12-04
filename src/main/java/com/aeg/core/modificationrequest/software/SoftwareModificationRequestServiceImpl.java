@@ -101,6 +101,9 @@ public class SoftwareModificationRequestServiceImpl implements SoftwareModificat
         proposedData.put("operatingSystems", request.operatingSystems() == null ? List.of() : request.operatingSystems());
         proposedData.put("distributorCompanyIds", distributorCompanyIds);
         proposedData.put("printerId", printer.getId());
+        putContact(proposedData, "contactName", request.contactName());
+        putContact(proposedData, "contactEmail", request.contactEmail());
+        putContact(proposedData, "contactPhone", request.contactPhone());
 
         ModificationRequest mr = new ModificationRequest();
         mr.setTargetType(ModificationTargetType.SOFTWARE);
@@ -201,8 +204,16 @@ public class SoftwareModificationRequestServiceImpl implements SoftwareModificat
             }
         }
 
-        // Create or find existing software
+        String contactName = proposedContact(data, "contactName");
+        String contactEmail = proposedContact(data, "contactEmail");
+        String contactPhone = proposedContact(data, "contactPhone");
+
+        // A request that omits contact leaves the values already stored on the software.
         Software software = softwareRepository.findByNameIgnoreCaseAndVersionIgnoreCase(name, version)
+                .map(existing -> {
+                    applyIncomingContact(existing, contactName, contactEmail, contactPhone);
+                    return existing;
+                })
                 .orElseGet(() -> {
                     SoftwareRequest swReq = new SoftwareRequest(
                             name,
@@ -212,7 +223,10 @@ public class SoftwareModificationRequestServiceImpl implements SoftwareModificat
                             developerName,
                             developerRif,
                             external,
-                            distributorCompanyIds);
+                            distributorCompanyIds,
+                            contactName,
+                            contactEmail,
+                            contactPhone);
                     SoftwareResponse created = softwareService.create(swReq);
                     return softwareRepository.findById(created.id())
                             .orElseThrow(() -> new ResourceNotFoundException("Created software not found with id: " + created.id()));
@@ -258,6 +272,47 @@ public class SoftwareModificationRequestServiceImpl implements SoftwareModificat
             throw new ResourceNotFoundException("Modification request not found with id: " + id);
         }
         return req;
+    }
+
+    private static void putContact(Map<String, Object> proposedData, String key, String value) {
+        String text = textOrNull(value);
+        if (text != null) {
+            proposedData.put(key, text);
+        }
+    }
+
+    private static String proposedContact(Map<String, Object> data, String key) {
+        if (!data.containsKey(key)) {
+            return null;
+        }
+        return textOrNull(data.get(key));
+    }
+
+    private void applyIncomingContact(Software software, String contactName, String contactEmail, String contactPhone) {
+        boolean changed = false;
+        if (contactName != null) {
+            software.setContactName(contactName);
+            changed = true;
+        }
+        if (contactEmail != null) {
+            software.setContactEmail(contactEmail);
+            changed = true;
+        }
+        if (contactPhone != null) {
+            software.setContactPhone(contactPhone);
+            changed = true;
+        }
+        if (changed) {
+            softwareRepository.save(software);
+        }
+    }
+
+    private static String textOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     private void assertPending(ModificationRequest req) {

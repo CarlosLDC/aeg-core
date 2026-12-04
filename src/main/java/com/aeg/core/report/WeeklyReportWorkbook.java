@@ -152,7 +152,7 @@ public final class WeeklyReportWorkbook {
         ReportSheets.text(provider, 1, "NOMBRE DEL PROVEEDOR:");
         ReportSheets.text(provider, 2, AegManufacturerProfile.BUSINESS_NAME);
         writeInventoryBlock(sheet, header, 4, "INVENTARIO DE EQUIPOS  ALMACEN PROVEEDOR", inventory.warehouse());
-        writeInventoryBlock(sheet, header, 10, "INVENTARIO DE EQUIPOS  EN TRANSITO O ADUANAS PROVEEDOR", 0);
+        writeInventoryBlock(sheet, header, 10, "INVENTARIO DE EQUIPOS  EN TRANSITO O ADUANAS PROVEEDOR", inventory.customs());
         writeInventoryBlock(sheet, header, 16, "INVENTARIO DE EQUIPOS  TOTAL DISTRIBUIDORES", inventory.atDistributors());
         sheet.setColumnWidth(1, 62 * 256);
         sheet.setColumnWidth(2, 36 * 256);
