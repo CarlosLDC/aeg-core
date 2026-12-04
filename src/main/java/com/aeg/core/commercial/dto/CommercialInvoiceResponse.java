@@ -30,4 +30,6 @@ public class CommercialInvoiceResponse {
     private BigDecimal paidAmountTotal;
     private long printerCount;
     private boolean completada;
+    private boolean facturacionAutomatica;
+    private BigDecimal montoMinimo;
 }

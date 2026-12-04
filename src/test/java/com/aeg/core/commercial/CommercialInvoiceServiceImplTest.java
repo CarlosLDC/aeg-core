@@ -422,6 +422,8 @@ class CommercialInvoiceServiceImplTest {
                 .build();
         CommercialInvoiceResponse incomplete = service.create(incompleteReq);
         assertThat(incomplete.isCompletada()).isFalse();
+        assertThat(incomplete.isFacturacionAutomatica()).isFalse();
+        assertThat(incomplete.getMontoMinimo()).isNull();
 
         CommercialInvoiceRequest completeReq = CommercialInvoiceRequest.builder()
                 .numeroFactura("FAC-900")
@@ -459,6 +461,29 @@ class CommercialInvoiceServiceImplTest {
         assertThat(response.getNumeroFactura()).isEqualTo("FAC-030");
         assertThat(response.getMontoTotal()).isEqualByComparingTo("850.50");
         verify(facturaRepository).save(pending);
+    }
+
+    @Test
+    void findById_exposesAutomaticBillingAndCompletesWithoutOrderNumber() {
+        Company company = companyRepository.findById(7L).orElseThrow();
+        FacturaComercial saved = invoiceWithId(44L, "PENDIENTE_PAGO");
+        saved.setCompany(company);
+        saved.setNumeroFactura(null);
+        saved.setMontoTotal(new BigDecimal("500.00"));
+        saved.setFacturacionAutomatica(true);
+        saved.setMontoMinimo(new BigDecimal("200.00"));
+
+        when(facturaRepository.findById(44L)).thenReturn(Optional.of(saved));
+        when(pagoRepository.countByFacturaComercial_Id(44L)).thenReturn(0L);
+        when(pagoRepository.findByFacturaComercial_Id(44L)).thenReturn(List.of());
+        when(printerRepository.countByFacturaComercial_Id(44L)).thenReturn(0L);
+
+        CommercialInvoiceResponse found = service.findById(44L);
+
+        assertThat(found.isFacturacionAutomatica()).isTrue();
+        assertThat(found.getMontoMinimo()).isEqualByComparingTo("200.00");
+        assertThat(found.isCompletada()).isTrue();
+        assertThat(found.getNumeroFactura()).isNull();
     }
 
     @Test

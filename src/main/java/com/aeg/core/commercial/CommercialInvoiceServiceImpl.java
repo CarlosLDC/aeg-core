@@ -504,10 +504,13 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
     }
 
     static boolean isCompleted(FacturaComercial invoice) {
-        return invoice != null
-                && invoice.getCompany() != null
-                && trimToNull(invoice.getNumeroFactura()) != null
-                && invoice.getMontoTotal() != null;
+        if (invoice == null || invoice.getCompany() == null || invoice.getMontoTotal() == null) {
+            return false;
+        }
+        if (invoice.isFacturacionAutomatica()) {
+            return true;
+        }
+        return trimToNull(invoice.getNumeroFactura()) != null;
     }
 
     private static CommercialInvoiceResponse toResponse(
@@ -542,6 +545,8 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
                 .paidAmountTotal(safePaid)
                 .printerCount(printerCount)
                 .completada(isCompleted(invoice))
+                .facturacionAutomatica(invoice.isFacturacionAutomatica())
+                .montoMinimo(invoice.getMontoMinimo())
                 .build();
     }
 
