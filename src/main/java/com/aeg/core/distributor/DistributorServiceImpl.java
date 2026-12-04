@@ -6,6 +6,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+
 import com.aeg.core.branch.Branch;
 import com.aeg.core.branch.BranchOrganizationRole;
 import com.aeg.core.branch.BranchOrganizationRoleSupport;
@@ -28,16 +30,19 @@ public class DistributorServiceImpl implements DistributorService {
 	private final com.aeg.core.branch.BranchRepository branchRepository;
 	private final SecurityScopeService securityScope;
 	private final ClientRepository clientRepository;
+	private final EntityManager entityManager;
 
 	public DistributorServiceImpl(
 			DistributorRepository repository,
 			com.aeg.core.branch.BranchRepository branchRepository,
 			SecurityScopeService securityScope,
-			ClientRepository clientRepository) {
+			ClientRepository clientRepository,
+			EntityManager entityManager) {
 		this.repository = repository;
 		this.branchRepository = branchRepository;
 		this.securityScope = securityScope;
 		this.clientRepository = clientRepository;
+		this.entityManager = entityManager;
 	}
 
 	@Override
@@ -140,12 +145,48 @@ public class DistributorServiceImpl implements DistributorService {
 	public void delete(Long id) {
 		Distributor distributor = findEntityById(id);
 		securityScope.assertBranchInScope(distributor.getBranchId());
-		Branch branch = distributor.getBranch();
+		detachReferences(id);
+		Distributor managed = findEntityById(id);
+		Branch branch = managed.getBranch();
 		if (branch != null && branch.getOrganizationRole() == BranchOrganizationRole.DISTRIBUTOR) {
 			BranchOrganizationRoleSupport.applyOrganizationRole(branch, BranchOrganizationRole.NONE);
 			branchRepository.save(branch);
 		}
-		repository.delete(distributor);
+		repository.delete(managed);
+	}
+
+	/**
+	 * El alta de distribuidora crea un cliente propio y puede dejar contratos,
+	 * impresoras, usuarios y visitas apuntando a la fila. Esas referencias
+	 * impiden quitar el rol si no se sueltan antes del delete.
+	 */
+	private void detachReferences(Long distributorId) {
+		entityManager.flush();
+		entityManager.createNativeQuery(
+				"DELETE FROM public.contratos_distribuidoras WHERE id_distribuidora = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.clientes SET id_distribuidora = NULL WHERE id_distribuidora = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.users SET distributor_id = NULL WHERE distributor_id = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.impresoras SET id_distribuidora = NULL WHERE id_distribuidora = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.servicios_tecnicos SET id_distribuidora = NULL WHERE id_distribuidora = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.facturas_comerciales SET id_distribuidora = NULL WHERE id_distribuidora = ?1")
+				.setParameter(1, distributorId)
+				.executeUpdate();
+		entityManager.clear();
 	}
 
 	private void validateDistributorBranch(Branch branch) {

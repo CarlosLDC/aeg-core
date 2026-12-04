@@ -186,14 +186,16 @@ public class BranchServiceImpl implements BranchService {
         if (request.isClient() != null) {
             branch.setIsClient(request.isClient());
         }
+        if (request.organizationRole() == null
+                && request.isDistributor() == null
+                && request.isServiceCenter() == null) {
+            return;
+        }
         BranchOrganizationRole role = BranchOrganizationRoleSupport.resolveFromRequest(
                 request.organizationRole(),
                 request.isDistributor(),
                 request.isServiceCenter());
         BranchOrganizationRoleSupport.assertOperationalRoleAllowed(company, role);
-        if (role != branch.getOrganizationRole()) {
-            BranchOrganizationRoleSupport.assertNotConflictingRole(branch, role);
-        }
         BranchOrganizationRoleSupport.applyOrganizationRole(branch, role);
     }
 }

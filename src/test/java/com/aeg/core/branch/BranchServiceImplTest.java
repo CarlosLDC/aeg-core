@@ -1,5 +1,6 @@
 package com.aeg.core.branch;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -109,5 +110,75 @@ class BranchServiceImplTest {
         service.update(10L, request);
 
         verify(repository).save(branch);
+    }
+
+    @Test
+    void updateKeepsOperationalRoleWhenRequestOmitsIt() {
+        Company company = new Company();
+        company.setId(1L);
+        Branch branch = new Branch();
+        branch.setId(10L);
+        branch.setCompany(company);
+        BranchOrganizationRoleSupport.applyOrganizationRole(branch, BranchOrganizationRole.DISTRIBUTOR);
+
+        when(repository.findById(10L)).thenReturn(Optional.of(branch));
+        when(companyRepository.findById(1L)).thenReturn(Optional.of(company));
+        when(repository.save(branch)).thenReturn(branch);
+        User admin = new User();
+        admin.setRole(Role.ADMIN);
+        when(securityScope.currentUser()).thenReturn(admin);
+
+        BranchRequest request = new BranchRequest(
+                1L,
+                "Caracas",
+                "Distrito Capital",
+                "Av. Principal",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+
+        service.update(10L, request);
+
+        assertThat(branch.getOrganizationRole()).isEqualTo(BranchOrganizationRole.DISTRIBUTOR);
+        assertThat(branch.getIsDistributor()).isTrue();
+    }
+
+    @Test
+    void updateReplacesDistributorRoleWithNone() {
+        Company company = new Company();
+        company.setId(1L);
+        Branch branch = new Branch();
+        branch.setId(10L);
+        branch.setCompany(company);
+        BranchOrganizationRoleSupport.applyOrganizationRole(branch, BranchOrganizationRole.DISTRIBUTOR);
+
+        when(repository.findById(10L)).thenReturn(Optional.of(branch));
+        when(companyRepository.findById(1L)).thenReturn(Optional.of(company));
+        when(repository.save(branch)).thenReturn(branch);
+        User admin = new User();
+        admin.setRole(Role.ADMIN);
+        when(securityScope.currentUser()).thenReturn(admin);
+
+        BranchRequest request = new BranchRequest(
+                1L,
+                "Caracas",
+                "Distrito Capital",
+                "Av. Principal",
+                null,
+                null,
+                null,
+                true,
+                false,
+                false,
+                BranchOrganizationRole.NONE);
+
+        service.update(10L, request);
+
+        assertThat(branch.getOrganizationRole()).isEqualTo(BranchOrganizationRole.NONE);
+        assertThat(branch.getIsDistributor()).isFalse();
     }
 }

@@ -5,6 +5,8 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+
 import com.aeg.core.branch.Branch;
 import com.aeg.core.branch.BranchOrganizationRole;
 import com.aeg.core.branch.BranchOrganizationRoleSupport;
@@ -20,14 +22,17 @@ public class ServiceCenterServiceImpl implements ServiceCenterService {
 	private final ServiceCenterRepository repository;
 	private final com.aeg.core.branch.BranchRepository branchRepository;
 	private final SecurityScopeService securityScope;
+	private final EntityManager entityManager;
 
 	public ServiceCenterServiceImpl(
 			ServiceCenterRepository repository,
 			com.aeg.core.branch.BranchRepository branchRepository,
-			SecurityScopeService securityScope) {
+			SecurityScopeService securityScope,
+			EntityManager entityManager) {
 		this.repository = repository;
 		this.branchRepository = branchRepository;
 		this.securityScope = securityScope;
+		this.entityManager = entityManager;
 	}
 
 	@Override
@@ -92,12 +97,27 @@ public class ServiceCenterServiceImpl implements ServiceCenterService {
 	public void delete(Long id) {
 		ServiceCenter serviceCenter = findEntityById(id);
 		securityScope.assertBranchInScope(serviceCenter.getBranchId());
-		Branch branch = serviceCenter.getBranch();
+		detachReferences(id);
+		ServiceCenter managed = findEntityById(id);
+		Branch branch = managed.getBranch();
 		if (branch != null && branch.getOrganizationRole() == BranchOrganizationRole.SERVICE_CENTER) {
 			BranchOrganizationRoleSupport.applyOrganizationRole(branch, BranchOrganizationRole.NONE);
 			branchRepository.save(branch);
 		}
-		repository.delete(serviceCenter);
+		repository.delete(managed);
+	}
+
+	private void detachReferences(Long serviceCenterId) {
+		entityManager.flush();
+		entityManager.createNativeQuery(
+				"DELETE FROM public.contratos_centros_servicio WHERE id_centro_servicio = ?1")
+				.setParameter(1, serviceCenterId)
+				.executeUpdate();
+		entityManager.createNativeQuery(
+				"UPDATE public.servicios_tecnicos SET id_centro_servicio = NULL WHERE id_centro_servicio = ?1")
+				.setParameter(1, serviceCenterId)
+				.executeUpdate();
+		entityManager.clear();
 	}
 
 	private void validateServiceCenterBranch(Branch branch) {
