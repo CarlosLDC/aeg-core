@@ -10,13 +10,15 @@ import java.util.Map;
 
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import com.aeg.core.fiscalbook.AegManufacturerProfile;
 import com.aeg.core.report.ReportRows.DistributorRow;
 import com.aeg.core.report.ReportRows.EnajenacionRow;
 import com.aeg.core.report.ReportRows.InventoryCounts;
+import com.aeg.core.report.ReportSheets.Theme;
 import com.aeg.core.report.VenezuelaStateRegions.RegionState;
 
 public final class WeeklyReportWorkbook {
@@ -36,12 +38,13 @@ public final class WeeklyReportWorkbook {
             List<DistributorRow> distributors) {
         try (XSSFWorkbook workbook = new XSSFWorkbook();
                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            CellStyle header = ReportSheets.headerStyle(workbook);
-            writeSalesMatrix(workbook, header, from, to, sales);
-            writeSaleDetail(workbook, header, sales);
-            writeInventory(workbook, header, inventory);
-            writePrices(workbook, header, sales);
-            writeDistributors(workbook, header, distributors);
+            Theme theme = ReportSheets.theme(workbook);
+            ReportSheets.document(workbook, "Reporte semanal de enajenación");
+            writeSalesMatrix(workbook, theme, from, to, sales);
+            writeSaleDetail(workbook, theme, sales);
+            writeInventory(workbook, theme, inventory);
+            writePrices(workbook, theme, sales);
+            writeDistributors(workbook, theme, distributors);
             workbook.write(out);
             return out.toByteArray();
         } catch (IOException ex) {
@@ -51,24 +54,47 @@ public final class WeeklyReportWorkbook {
 
     private static void writeSalesMatrix(
             XSSFWorkbook workbook,
-            CellStyle header,
+            Theme theme,
             LocalDate from,
             LocalDate to,
             List<EnajenacionRow> sales) {
-        Sheet sheet = workbook.createSheet("VENTA MF");
-        ReportSheets.text(sheet.createRow(0), 2, "NOMBRE DEL PROVEEDOR:");
-        ReportSheets.text(sheet.getRow(0), 3, AegManufacturerProfile.BUSINESS_NAME);
-        ReportSheets.text(sheet.createRow(3), 1, "REPORTE DE ENAJENACIÓN DE MAQUINAS FISCALES");
-        ReportSheets.text(sheet.createRow(5), 1, LEGAL_TEXT);
-        Row week = sheet.createRow(7);
-        ReportSheets.text(week, 1, "REPORTE SEMANAL:");
-        ReportSheets.text(week, 2, ReportWindows.formatDay(from) + " - " + ReportWindows.formatDay(to));
+        XSSFSheet sheet = workbook.createSheet("VENTA MF");
+        sheet.setColumnWidth(0, 10 * 256);
+        sheet.setColumnWidth(1, 28 * 256);
+        sheet.setColumnWidth(2, 22 * 256);
+        sheet.setColumnWidth(3, 14 * 256);
+        sheet.setColumnWidth(4, 18 * 256);
+        String period = ReportWindows.formatDay(from) + " - " + ReportWindows.formatDay(to);
+        ReportSheets.brand(sheet, theme, "Reporte semanal de enajenación", ReportSheets.companyLine(), 4);
 
-        Row titles = sheet.createRow(8);
-        ReportSheets.text(titles, 1, "REGIÓN", header);
-        ReportSheets.text(titles, 2, "ESTADO", header);
-        ReportSheets.text(titles, 3, "TOTAL", header);
-        ReportSheets.text(titles, 4, "TOTAL REGIONAL", header);
+        int top = ReportSheets.BANNER_ROWS;
+        Row provider = sheet.createRow(top);
+        provider.setHeightInPoints(20);
+        ReportSheets.text(provider, 2, "NOMBRE DEL PROVEEDOR:", theme.label);
+        ReportSheets.text(provider, 3, AegManufacturerProfile.BUSINESS_NAME, theme.value);
+
+        Row heading = sheet.createRow(top + 3);
+        heading.setHeightInPoints(22);
+        ReportSheets.text(heading, 1, "REPORTE DE ENAJENACIÓN DE MAQUINAS FISCALES", theme.section);
+
+        Row legal = sheet.createRow(top + 5);
+        legal.setHeightInPoints(36);
+        ReportSheets.text(legal, 1, LEGAL_TEXT, theme.wrap);
+        sheet.addMergedRegion(new CellRangeAddress(top + 5, top + 5, 1, 4));
+
+        Row week = sheet.createRow(top + 7);
+        week.setHeightInPoints(20);
+        ReportSheets.text(week, 1, "REPORTE SEMANAL:", theme.label);
+        ReportSheets.text(week, 2, period, theme.value);
+
+        int headerRow = top + 8;
+        Row titles = sheet.createRow(headerRow);
+        titles.setHeightInPoints(22);
+        ReportSheets.text(titles, 0, "Nº", theme.header);
+        ReportSheets.text(titles, 1, "REGIÓN", theme.header);
+        ReportSheets.text(titles, 2, "ESTADO", theme.header);
+        ReportSheets.text(titles, 3, "TOTAL", theme.header);
+        ReportSheets.text(titles, 4, "TOTAL REGIONAL", theme.header);
 
         Map<String, Long> byState = new LinkedHashMap<>();
         Map<String, Long> unmatched = new LinkedHashMap<>();
@@ -81,47 +107,68 @@ public final class WeeklyReportWorkbook {
             }
         }
 
-        int rowIndex = 9;
+        int rowIndex = headerRow + 1;
         Integer previousRegion = null;
         long grand = 0;
         for (RegionState region : VenezuelaStateRegions.ROWS) {
             long count = byState.getOrDefault(region.key(), 0L);
             grand += count;
-            Row row = sheet.createRow(rowIndex++);
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(18);
+            CellStyle text = ReportSheets.zebraText(theme, rowIndex);
+            CellStyle number = ReportSheets.zebraNumber(theme, rowIndex);
             boolean firstOfRegion = previousRegion == null || previousRegion != region.regionNumber();
             if (firstOfRegion) {
-                ReportSheets.number(row, 0, region.regionNumber());
-                ReportSheets.text(row, 1, region.region());
+                ReportSheets.number(row, 0, region.regionNumber(), number);
+                ReportSheets.text(row, 1, region.region(), text);
                 long regional = VenezuelaStateRegions.ROWS.stream()
                         .filter(item -> item.regionNumber() == region.regionNumber())
                         .mapToLong(item -> byState.getOrDefault(item.key(), 0L))
                         .sum();
-                ReportSheets.number(row, 4, regional);
+                ReportSheets.number(row, 4, regional, number);
+            } else {
+                ReportSheets.blank(row, 0, text);
+                ReportSheets.blank(row, 1, text);
+                ReportSheets.blank(row, 4, text);
             }
-            ReportSheets.text(row, 2, region.stateLabel());
-            ReportSheets.number(row, 3, count);
+            ReportSheets.text(row, 2, region.stateLabel(), text);
+            ReportSheets.number(row, 3, count, number);
             previousRegion = region.regionNumber();
+            rowIndex++;
         }
         for (Map.Entry<String, Long> extra : unmatched.entrySet()) {
-            Row row = sheet.createRow(rowIndex++);
-            ReportSheets.text(row, 1, "OTROS");
-            ReportSheets.text(row, 2, extra.getKey());
-            ReportSheets.number(row, 3, extra.getValue());
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(18);
+            CellStyle text = ReportSheets.zebraText(theme, rowIndex);
+            CellStyle number = ReportSheets.zebraNumber(theme, rowIndex);
+            ReportSheets.blank(row, 0, text);
+            ReportSheets.text(row, 1, "OTROS", text);
+            ReportSheets.text(row, 2, extra.getKey(), text);
+            ReportSheets.number(row, 3, extra.getValue(), number);
+            ReportSheets.blank(row, 4, text);
             grand += extra.getValue();
+            rowIndex++;
         }
         Row total = sheet.createRow(rowIndex);
-        ReportSheets.text(total, 2, "TOTAL", header);
-        ReportSheets.number(total, 3, grand);
-        sheet.setColumnWidth(1, 28 * 256);
-        sheet.setColumnWidth(2, 22 * 256);
-        sheet.setColumnWidth(3, 12 * 256);
-        sheet.setColumnWidth(4, 18 * 256);
+        total.setHeightInPoints(20);
+        ReportSheets.blank(total, 0, theme.totalLabel);
+        ReportSheets.blank(total, 1, theme.totalLabel);
+        ReportSheets.text(total, 2, "TOTAL", theme.totalLabel);
+        ReportSheets.number(total, 3, grand, theme.totalNumber);
+        ReportSheets.blank(total, 4, theme.totalLabel);
+        ReportSheets.finishTable(sheet, headerRow, rowIndex - 1, 0, 4);
     }
 
-    private static void writeSaleDetail(XSSFWorkbook workbook, CellStyle header, List<EnajenacionRow> sales) {
-        Sheet sheet = workbook.createSheet("DETALLE DE VENTA");
-        ReportSheets.text(sheet.createRow(1), 1, "DETALLE DE VENTAS DE MÁQUINAS FISCALES", header);
-        Row titles = sheet.createRow(3);
+    private static void writeSaleDetail(XSSFWorkbook workbook, Theme theme, List<EnajenacionRow> sales) {
+        XSSFSheet sheet = workbook.createSheet("DETALLE DE VENTA");
+        int[] widths = {16, 32, 22, 26, 36, 18};
+        for (int i = 0; i < widths.length; i++) {
+            sheet.setColumnWidth(i, widths[i] * 256);
+        }
+        ReportSheets.brand(sheet, theme, "Detalle de ventas de máquinas fiscales", ReportSheets.companyLine(), 5);
+        int headerRow = ReportSheets.BANNER_ROWS;
+        Row titles = sheet.createRow(headerRow);
+        titles.setHeightInPoints(30);
         String[] columns = {
                 "ESTADO",
                 "DISTRIBUIDOR",
@@ -131,51 +178,61 @@ public final class WeeklyReportWorkbook {
                 "RIF CLIENTE"
         };
         for (int i = 0; i < columns.length; i++) {
-            ReportSheets.text(titles, i, columns[i], header);
-            sheet.setColumnWidth(i, 28 * 256);
+            ReportSheets.text(titles, i, columns[i], theme.header);
         }
-        int rowIndex = 4;
+        int rowIndex = headerRow + 1;
         for (EnajenacionRow sale : sales) {
-            Row row = sheet.createRow(rowIndex++);
-            ReportSheets.text(row, 0, VenezuelaStateRegions.displayState(sale.clientState()));
-            ReportSheets.text(row, 1, distributorName(sale));
-            ReportSheets.text(row, 2, distributorRif(sale));
-            ReportSheets.text(row, 3, sale.fiscalSerial());
-            ReportSheets.text(row, 4, sale.clientName());
-            ReportSheets.text(row, 5, sale.clientRif());
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(18);
+            CellStyle text = ReportSheets.zebraText(theme, rowIndex);
+            ReportSheets.text(row, 0, VenezuelaStateRegions.displayState(sale.clientState()), text);
+            ReportSheets.text(row, 1, distributorName(sale), text);
+            ReportSheets.text(row, 2, distributorRif(sale), text);
+            ReportSheets.text(row, 3, sale.fiscalSerial(), text);
+            ReportSheets.text(row, 4, sale.clientName(), text);
+            ReportSheets.text(row, 5, sale.clientRif(), text);
+            rowIndex++;
         }
+        ReportSheets.finishTable(sheet, headerRow, rowIndex - 1, 0, columns.length - 1);
     }
 
-    private static void writeInventory(XSSFWorkbook workbook, CellStyle header, InventoryCounts inventory) {
-        Sheet sheet = workbook.createSheet("INVENTARIO");
-        Row provider = sheet.createRow(0);
-        ReportSheets.text(provider, 1, "NOMBRE DEL PROVEEDOR:");
-        ReportSheets.text(provider, 2, AegManufacturerProfile.BUSINESS_NAME);
-        writeInventoryBlock(sheet, header, 4, "INVENTARIO DE EQUIPOS  ALMACEN PROVEEDOR", inventory.warehouse());
-        writeInventoryBlock(sheet, header, 10, "INVENTARIO DE EQUIPOS  EN TRANSITO O ADUANAS PROVEEDOR", inventory.customs());
-        writeInventoryBlock(sheet, header, 16, "INVENTARIO DE EQUIPOS  TOTAL DISTRIBUIDORES", inventory.atDistributors());
+    private static void writeInventory(XSSFWorkbook workbook, Theme theme, InventoryCounts inventory) {
+        XSSFSheet sheet = workbook.createSheet("INVENTARIO");
+        sheet.setColumnWidth(0, 18 * 256);
         sheet.setColumnWidth(1, 62 * 256);
-        sheet.setColumnWidth(2, 36 * 256);
+        sheet.setColumnWidth(2, 18 * 256);
+        ReportSheets.brand(sheet, theme, "Inventario de equipos", ReportSheets.companyLine(), 2);
+        writeInventoryBlock(sheet, theme, 4, "INVENTARIO DE EQUIPOS  ALMACEN PROVEEDOR", inventory.warehouse());
+        writeInventoryBlock(sheet, theme, 10, "INVENTARIO DE EQUIPOS  EN TRANSITO O ADUANAS PROVEEDOR", inventory.customs());
+        writeInventoryBlock(sheet, theme, 16, "INVENTARIO DE EQUIPOS  TOTAL DISTRIBUIDORES", inventory.atDistributors());
     }
 
-    private static void writeInventoryBlock(Sheet sheet, CellStyle header, int titleRow, String title, long quantity) {
-        ReportSheets.text(sheet.createRow(titleRow), 1, title, header);
+    private static void writeInventoryBlock(XSSFSheet sheet, Theme theme, int titleRow, String title, long quantity) {
+        Row heading = sheet.createRow(titleRow);
+        heading.setHeightInPoints(22);
+        ReportSheets.text(heading, 1, title, theme.header);
+        ReportSheets.blank(heading, 2, theme.header);
+        sheet.addMergedRegion(new CellRangeAddress(titleRow, titleRow, 1, 2));
         Row labels = sheet.createRow(titleRow + 1);
-        ReportSheets.text(labels, 1, "DESCRIPCIÓN", header);
-        ReportSheets.text(labels, 2, "CANTIDAD", header);
+        labels.setHeightInPoints(20);
+        ReportSheets.text(labels, 1, "DESCRIPCIÓN", theme.header);
+        ReportSheets.text(labels, 2, "CANTIDAD", theme.header);
         Row values = sheet.createRow(titleRow + 2);
-        ReportSheets.text(values, 1, "MAQUINA FISCAL");
-        ReportSheets.number(values, 2, quantity);
+        values.setHeightInPoints(20);
+        ReportSheets.text(values, 1, "MAQUINA FISCAL", theme.text);
+        ReportSheets.number(values, 2, quantity, theme.number);
     }
 
-    private static void writePrices(XSSFWorkbook workbook, CellStyle header, List<EnajenacionRow> sales) {
-        Sheet sheet = workbook.createSheet("PRECIO DE VENTA");
-        CellStyle money = workbook.createCellStyle();
-        money.setDataFormat(workbook.createDataFormat().getFormat("#,##0.00"));
-        Row provider = sheet.createRow(0);
-        ReportSheets.text(provider, 0, "NOMBRE DEL PROVEEDOR:");
-        ReportSheets.text(provider, 1, AegManufacturerProfile.BUSINESS_NAME);
-        Row titles = sheet.createRow(2);
+    private static void writePrices(XSSFWorkbook workbook, Theme theme, List<EnajenacionRow> sales) {
+        XSSFSheet sheet = workbook.createSheet("PRECIO DE VENTA");
+        int[] widths = {8, 18, 14, 28, 20, 32, 18, 18};
+        for (int i = 0; i < widths.length; i++) {
+            sheet.setColumnWidth(i, widths[i] * 256);
+        }
+        ReportSheets.brand(sheet, theme, "Precio de venta", ReportSheets.companyLine(), widths.length - 1);
+        int headerRow = ReportSheets.BANNER_ROWS;
+        Row titles = sheet.createRow(headerRow);
+        titles.setHeightInPoints(30);
         String[] columns = {
                 "Nº",
                 "Serial",
@@ -187,42 +244,55 @@ public final class WeeklyReportWorkbook {
                 "Precio de venta"
         };
         for (int i = 0; i < columns.length; i++) {
-            ReportSheets.text(titles, i, columns[i], header);
-            sheet.setColumnWidth(i, 24 * 256);
+            ReportSheets.text(titles, i, columns[i], theme.header);
         }
-        int rowIndex = 3;
+        int rowIndex = headerRow + 1;
         int number = 1;
         for (EnajenacionRow sale : sales) {
-            Row row = sheet.createRow(rowIndex++);
-            ReportSheets.number(row, 0, number++);
-            ReportSheets.text(row, 1, sale.fiscalSerial());
-            ReportSheets.text(row, 2, sale.modelCode());
-            ReportSheets.text(row, 3, distributorName(sale));
-            ReportSheets.text(row, 4, distributorRif(sale));
-            ReportSheets.text(row, 5, sale.clientName());
-            ReportSheets.text(row, 6, sale.clientRif());
-            ReportSheets.money(row, 7, sale.salePrice(), money);
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(18);
+            CellStyle text = ReportSheets.zebraText(theme, rowIndex);
+            ReportSheets.number(row, 0, number++, ReportSheets.zebraNumber(theme, rowIndex));
+            ReportSheets.text(row, 1, sale.fiscalSerial(), text);
+            ReportSheets.text(row, 2, sale.modelCode(), text);
+            ReportSheets.text(row, 3, distributorName(sale), text);
+            ReportSheets.text(row, 4, distributorRif(sale), text);
+            ReportSheets.text(row, 5, sale.clientName(), text);
+            ReportSheets.text(row, 6, sale.clientRif(), text);
+            ReportSheets.money(row, 7, sale.salePrice(), ReportSheets.zebraMoney(theme, rowIndex));
+            rowIndex++;
         }
+        ReportSheets.finishTable(sheet, headerRow, rowIndex - 1, 0, columns.length - 1);
     }
 
-    private static void writeDistributors(XSSFWorkbook workbook, CellStyle header, List<DistributorRow> distributors) {
-        Sheet sheet = workbook.createSheet("LISTADO DE DISTRIBUIDORES");
-        Row titles = sheet.createRow(2);
+    private static void writeDistributors(XSSFWorkbook workbook, Theme theme, List<DistributorRow> distributors) {
+        XSSFSheet sheet = workbook.createSheet("LISTADO DE DISTRIBUIDORES");
+        int[] widths = {36, 18, 22, 18, 40, 22};
+        for (int i = 0; i < widths.length; i++) {
+            sheet.setColumnWidth(i, widths[i] * 256);
+        }
+        ReportSheets.brand(sheet, theme, "Distribuidores autorizados", ReportSheets.companyLine(), widths.length - 1);
+        int headerRow = ReportSheets.BANNER_ROWS;
+        Row titles = sheet.createRow(headerRow);
+        titles.setHeightInPoints(30);
         String[] columns = {"Nombre", "Rif", "Ciudad", "Estado", "Dirección", "Numero de Contacto"};
         for (int i = 0; i < columns.length; i++) {
-            ReportSheets.text(titles, i + 1, columns[i], header);
-            sheet.setColumnWidth(i + 1, 28 * 256);
+            ReportSheets.text(titles, i, columns[i], theme.header);
         }
-        int rowIndex = 3;
+        int rowIndex = headerRow + 1;
         for (DistributorRow distributor : distributors) {
-            Row row = sheet.createRow(rowIndex++);
-            ReportSheets.text(row, 1, distributor.name());
-            ReportSheets.text(row, 2, distributor.rif());
-            ReportSheets.text(row, 3, distributor.city());
-            ReportSheets.text(row, 4, distributor.state());
-            ReportSheets.text(row, 5, distributor.address());
-            ReportSheets.text(row, 6, distributor.phone());
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(18);
+            CellStyle text = ReportSheets.zebraText(theme, rowIndex);
+            ReportSheets.text(row, 0, distributor.name(), text);
+            ReportSheets.text(row, 1, distributor.rif(), text);
+            ReportSheets.text(row, 2, distributor.city(), text);
+            ReportSheets.text(row, 3, distributor.state(), text);
+            ReportSheets.text(row, 4, distributor.address(), text);
+            ReportSheets.text(row, 5, distributor.phone(), text);
+            rowIndex++;
         }
+        ReportSheets.finishTable(sheet, headerRow, rowIndex - 1, 0, columns.length - 1);
     }
 
     private static String distributorName(EnajenacionRow sale) {

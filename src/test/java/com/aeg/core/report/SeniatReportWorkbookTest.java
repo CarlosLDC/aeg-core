@@ -11,6 +11,7 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
@@ -56,7 +57,8 @@ class SeniatReportWorkbookTest {
             assertThat(carabobo.getCell(3).getNumericCellValue()).isEqualTo(1);
             assertThat(texas.getCell(1).getStringCellValue()).isEqualTo("OTROS");
             assertThat(total.getCell(3).getNumericCellValue()).isEqualTo(4);
-            assertThat(matrix.getRow(7).getCell(2).getStringCellValue()).isEqualTo("27/11/2026 - 04/12/2026");
+            assertThat(matrix.getRow(10).getCell(2).getStringCellValue()).isEqualTo("27/11/2026 - 04/12/2026");
+            assertThat(matrix.getRow(0).getCell(2).getStringCellValue()).contains("enajenación");
 
             Sheet detail = workbook.getSheet("DETALLE DE VENTA");
             assertThat(detail.getRow(4).getCell(3).getStringCellValue()).isEqualTo("GRA0000002");
@@ -67,11 +69,12 @@ class SeniatReportWorkbookTest {
             assertThat(inventory.getRow(18).getCell(2).getNumericCellValue()).isEqualTo(36);
 
             Sheet prices = workbook.getSheet("PRECIO DE VENTA");
-            assertThat(prices.getRow(3).getCell(1).getStringCellValue()).isEqualTo("GRA0000002");
-            assertThat(prices.getRow(3).getCell(7).getNumericCellValue()).isEqualTo(150.50);
+            assertThat(prices.getRow(4).getCell(1).getStringCellValue()).isEqualTo("GRA0000002");
+            assertThat(prices.getRow(4).getCell(7).getNumericCellValue()).isEqualTo(150.50);
 
             Sheet distributors = workbook.getSheet("LISTADO DE DISTRIBUIDORES");
-            assertThat(distributors.getRow(3).getCell(1).getStringCellValue()).isEqualTo("KINPE TECNOLOGIA,C.A");
+            assertThat(distributors.getRow(4).getCell(0).getStringCellValue()).isEqualTo("KINPE TECNOLOGIA,C.A");
+            assertBranded(workbook);
         }
     }
 
@@ -97,40 +100,50 @@ class SeniatReportWorkbookTest {
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             Sheet equipos = workbook.getSheet("1. EQUIPOS ENAJENADOS");
-            assertThat(equipos.getRow(1).getCell(0).getStringCellValue()).isEqualTo("GRA0000350");
-            assertThat(equipos.getRow(1).getCell(2).getStringCellValue()).isEqualTo("2026-01-30");
-            assertThat(equipos.getRow(1).getCell(6).getStringCellValue()).isEqualTo("MIRANDA");
-            assertThat(equipos.getRow(1).getCell(8).getStringCellValue()).isEqualTo("F-100");
+            assertThat(equipos.getRow(4).getCell(0).getStringCellValue()).isEqualTo("GRA0000350");
+            assertThat(equipos.getRow(4).getCell(2).getStringCellValue()).isEqualTo("2026-01-30");
+            assertThat(equipos.getRow(4).getCell(6).getStringCellValue()).isEqualTo("MIRANDA");
+            assertThat(equipos.getRow(4).getCell(8).getStringCellValue()).isEqualTo("F-100");
 
             Sheet inspections = workbook.getSheet("2. INSPECCIONES");
-            assertThat(inspections.getRow(1).getCell(1).getStringCellValue()).isEqualTo("01");
-            assertThat(inspections.getRow(2).getCell(1).getStringCellValue()).isEqualTo("02");
+            assertThat(inspections.getRow(4).getCell(1).getStringCellValue()).isEqualTo("01");
+            assertThat(inspections.getRow(5).getCell(1).getStringCellValue()).isEqualTo("02");
 
             Sheet parts = workbook.getSheet("3. PARTES Y REPUESTOS");
-            assertThat(parts.getRow(1).getCell(0).getStringCellValue()).isEqualTo("CAB-01");
-            assertThat(parts.getRow(1).getCell(1).getStringCellValue()).isEqualTo("Cable de poder");
-            assertThat(parts.getRow(1).getCell(2).getNumericCellValue()).isEqualTo(4);
+            assertThat(parts.getRow(4).getCell(0).getStringCellValue()).isEqualTo("CAB-01");
+            assertThat(parts.getRow(4).getCell(1).getStringCellValue()).isEqualTo("Cable de poder");
+            assertThat(parts.getRow(4).getCell(2).getNumericCellValue()).isEqualTo(4);
 
             Sheet transmission = workbook.getSheet("4. ESTATUS TRANSMISION");
-            assertThat(transmission.getRow(1).getCell(0).getStringCellValue()).isEqualTo("GRA0000350");
-            assertThat(transmission.getRow(1).getCell(2).getNumericCellValue()).isEqualTo(128);
-            assertThat(transmission.getRow(1).getCell(3).getStringCellValue()).isEqualTo("2026-04-02");
-            assertThat(transmission.getRow(1).getCell(4).getStringCellValue()).isEmpty();
-            assertThat(transmission.getRow(1).getCell(5).getStringCellValue()).isEmpty();
-            assertThat(transmission.getRow(1).getCell(6).getStringCellValue()).isEmpty();
+            assertThat(transmission.getRow(4).getCell(0).getStringCellValue()).isEqualTo("GRA0000350");
+            assertThat(transmission.getRow(4).getCell(2).getNumericCellValue()).isEqualTo(128);
+            assertThat(transmission.getRow(4).getCell(3).getStringCellValue()).isEqualTo("2026-04-02");
+            assertThat(transmission.getRow(4).getCell(4).getStringCellValue()).isEmpty();
+            assertThat(transmission.getRow(4).getCell(5).getStringCellValue()).isEmpty();
+            assertThat(transmission.getRow(4).getCell(6).getStringCellValue()).isEmpty();
 
             Sheet distributors = workbook.getSheet("5. DISTRIBUIDORES");
-            assertThat(distributors.getRow(1).getCell(7).getStringCellValue()).isEqualTo("Distribuidor");
+            assertThat(distributors.getRow(4).getCell(7).getStringCellValue()).isEqualTo("Distribuidor");
 
             Sheet software = workbook.getSheet("6. PROVEEDORES SOFTWARE");
-            assertThat(software.getRow(1).getCell(0).getStringCellValue()).isEqualTo("A2");
-            assertThat(software.getRow(1).getCell(7).getStringCellValue()).isEqualTo("Ana Pérez");
-            assertThat(software.getRow(1).getCell(8).getStringCellValue()).isEqualTo("ana@srj.com");
-            assertThat(software.getRow(1).getCell(9).getStringCellValue()).isEqualTo("0414-000");
+            assertThat(software.getRow(4).getCell(0).getStringCellValue()).isEqualTo("A2");
+            assertThat(software.getRow(4).getCell(7).getStringCellValue()).isEqualTo("Ana Pérez");
+            assertThat(software.getRow(4).getCell(8).getStringCellValue()).isEqualTo("ana@srj.com");
+            assertThat(software.getRow(4).getCell(9).getStringCellValue()).isEqualTo("0414-000");
 
-            String criterion = workbook.getSheet("7. CRITERIO DE SERIALES").getRow(2).getCell(0).getStringCellValue();
+            String criterion = workbook.getSheet("7. CRITERIO DE SERIALES").getRow(5).getCell(0).getStringCellValue();
             assertThat(criterion).contains("GRA0000350");
             assertThat(criterion).doesNotContain("AEG000001");
+            assertBranded(workbook);
+        }
+    }
+
+    private static void assertBranded(XSSFWorkbook workbook) {
+        assertThat(workbook.getAllPictures()).isNotEmpty();
+        for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+            XSSFSheet sheet = workbook.getSheetAt(i);
+            assertThat(sheet.getDrawingPatriarch()).isNotNull();
+            assertThat(sheet.getDrawingPatriarch().getShapes()).isNotEmpty();
         }
     }
 
