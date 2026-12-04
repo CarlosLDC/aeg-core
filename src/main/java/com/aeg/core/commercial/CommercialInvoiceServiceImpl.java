@@ -45,6 +45,8 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
     private final PagoComercialRepository pagoRepository;
     private final PrinterRepository printerRepository;
     private final DistributorRepository distributorRepository;
+    private final FacturaEmitidaRepository facturaEmitidaRepository;
+    private final GuiaDespachoRepository guiaDespachoRepository;
 
     public CommercialInvoiceServiceImpl(
             FacturaComercialRepository facturaRepository,
@@ -54,18 +56,31 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
         this(facturaRepository, companyRepository, pagoRepository, printerRepository, null);
     }
 
-    @Autowired
     public CommercialInvoiceServiceImpl(
             FacturaComercialRepository facturaRepository,
             CompanyRepository companyRepository,
             PagoComercialRepository pagoRepository,
             PrinterRepository printerRepository,
             DistributorRepository distributorRepository) {
+        this(facturaRepository, companyRepository, pagoRepository, printerRepository, distributorRepository, null, null);
+    }
+
+    @Autowired
+    public CommercialInvoiceServiceImpl(
+            FacturaComercialRepository facturaRepository,
+            CompanyRepository companyRepository,
+            PagoComercialRepository pagoRepository,
+            PrinterRepository printerRepository,
+            DistributorRepository distributorRepository,
+            FacturaEmitidaRepository facturaEmitidaRepository,
+            GuiaDespachoRepository guiaDespachoRepository) {
         this.facturaRepository = facturaRepository;
         this.companyRepository = companyRepository;
         this.pagoRepository = pagoRepository;
         this.printerRepository = printerRepository;
         this.distributorRepository = distributorRepository;
+        this.facturaEmitidaRepository = facturaEmitidaRepository;
+        this.guiaDespachoRepository = guiaDespachoRepository;
     }
 
     @Override
@@ -233,6 +248,16 @@ public class CommercialInvoiceServiceImpl implements CommercialInvoiceService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "No se puede eliminar la factura porque tiene impresoras en crédito o con permiso de enajenación vinculadas. Reasígnalas primero a otra factura.");
+        }
+        if (facturaEmitidaRepository != null && facturaEmitidaRepository.existsByFacturaComercial_Id(invoice.getId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede eliminar la orden porque tiene facturas emitidas.");
+        }
+        if (guiaDespachoRepository != null && guiaDespachoRepository.existsByFacturaComercial_Id(invoice.getId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede eliminar la orden porque tiene guías de despacho.");
         }
         printerRepository.clearFacturaComercialByFacturaId(invoice.getId());
         facturaRepository.delete(invoice);

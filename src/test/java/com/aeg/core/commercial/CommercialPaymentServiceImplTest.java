@@ -2,6 +2,7 @@ package com.aeg.core.commercial;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -30,6 +31,7 @@ class CommercialPaymentServiceImplTest {
     private FacturaComercialRepository facturaRepository;
     private PrinterRepository printerRepository;
     private SecurityScopeService securityScope;
+    private FacturacionAutomaticaService facturacionAutomaticaService;
     private CommercialPaymentServiceImpl service;
     private FacturaComercial invoice;
     private User adminUser;
@@ -40,8 +42,9 @@ class CommercialPaymentServiceImplTest {
         facturaRepository = mock(FacturaComercialRepository.class);
         printerRepository = mock(PrinterRepository.class);
         securityScope = mock(SecurityScopeService.class);
+        facturacionAutomaticaService = mock(FacturacionAutomaticaService.class);
         service = new CommercialPaymentServiceImpl(
-                pagoRepository, facturaRepository, printerRepository, securityScope);
+                pagoRepository, facturaRepository, printerRepository, securityScope, facturacionAutomaticaService);
 
         adminUser = new User();
         adminUser.setId(9L);
@@ -110,6 +113,7 @@ class CommercialPaymentServiceImplTest {
         assertThat(invoice.getEstadoCobro()).isEqualTo("PAGO_PARCIAL");
         verify(facturaRepository).save(invoice);
         verify(printerRepository, never()).findByFacturaComercial_IdAndStatus(any(), any());
+        verify(facturacionAutomaticaService).evaluar(55L);
     }
 
     @Test
@@ -175,6 +179,7 @@ class CommercialPaymentServiceImplTest {
         verify(pagoRepository).delete(payment);
         verify(pagoRepository).flush();
         verify(facturaRepository).save(invoice);
+        verify(facturacionAutomaticaService, never()).evaluar(anyLong());
     }
 
     @Test
@@ -229,5 +234,6 @@ class CommercialPaymentServiceImplTest {
         assertThat(targetInvoice.getEstadoCobro()).isEqualTo("PAGO_PARCIAL");
         verify(facturaRepository).save(invoice);
         verify(facturaRepository).save(targetInvoice);
+        verify(facturacionAutomaticaService).evaluar(66L);
     }
 }

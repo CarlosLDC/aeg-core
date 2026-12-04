@@ -24,6 +24,9 @@ public class CommercialPaymentResponse {
     private String metodoBanco;
     private String referencia;
     private BigDecimal monto;
+    private BigDecimal montoOriginal;
+    private String moneda;
+    private BigDecimal tasaCambio;
     private String cuentaDestino;
     private LocalDate fechaPago;
     private String notas;

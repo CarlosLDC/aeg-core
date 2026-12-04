@@ -38,6 +38,16 @@ public class PagoComercial {
     @Column(name = "monto", precision = 12, scale = 2)
     private BigDecimal monto;
 
+    /** Monto en la moneda original del abono. El motor de facturación suma {@code monto} (USD). */
+    @Column(name = "monto_original", precision = 14, scale = 2)
+    private BigDecimal montoOriginal;
+
+    @Column(name = "moneda", nullable = false, length = 10)
+    private String moneda = "USD";
+
+    @Column(name = "tasa_cambio", nullable = false, precision = 12, scale = 4)
+    private BigDecimal tasaCambio = BigDecimal.ONE;
+
     @Column(name = "cuenta_destino", length = 100)
     private String cuentaDestino;
 
@@ -61,6 +71,15 @@ public class PagoComercial {
         }
         if (fechaPago == null) {
             fechaPago = LocalDate.now();
+        }
+        if (moneda == null || moneda.isBlank()) {
+            moneda = "USD";
+        }
+        if (tasaCambio == null) {
+            tasaCambio = BigDecimal.ONE;
+        }
+        if (montoOriginal == null) {
+            montoOriginal = monto;
         }
     }
 
@@ -102,6 +121,30 @@ public class PagoComercial {
 
     public void setMonto(BigDecimal monto) {
         this.monto = monto;
+    }
+
+    public BigDecimal getMontoOriginal() {
+        return montoOriginal;
+    }
+
+    public void setMontoOriginal(BigDecimal montoOriginal) {
+        this.montoOriginal = montoOriginal;
+    }
+
+    public String getMoneda() {
+        return moneda;
+    }
+
+    public void setMoneda(String moneda) {
+        this.moneda = moneda;
+    }
+
+    public BigDecimal getTasaCambio() {
+        return tasaCambio;
+    }
+
+    public void setTasaCambio(BigDecimal tasaCambio) {
+        this.tasaCambio = tasaCambio;
     }
 
     public String getCuentaDestino() {

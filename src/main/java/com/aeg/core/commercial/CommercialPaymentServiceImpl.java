@@ -32,6 +32,7 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
     private final FacturaComercialRepository facturaRepository;
     private final PrinterRepository printerRepository;
     private final SecurityScopeService securityScope;
+    private final FacturacionAutomaticaService facturacionAutomaticaService;
 
     public CommercialPaymentServiceImpl(
             PagoComercialRepository pagoRepository,
@@ -46,16 +47,26 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         this(pagoRepository, facturaRepository, printerRepository, null);
     }
 
-    @Autowired
     public CommercialPaymentServiceImpl(
             PagoComercialRepository pagoRepository,
             FacturaComercialRepository facturaRepository,
             PrinterRepository printerRepository,
             SecurityScopeService securityScope) {
+        this(pagoRepository, facturaRepository, printerRepository, securityScope, null);
+    }
+
+    @Autowired
+    public CommercialPaymentServiceImpl(
+            PagoComercialRepository pagoRepository,
+            FacturaComercialRepository facturaRepository,
+            PrinterRepository printerRepository,
+            SecurityScopeService securityScope,
+            FacturacionAutomaticaService facturacionAutomaticaService) {
         this.pagoRepository = pagoRepository;
         this.facturaRepository = facturaRepository;
         this.printerRepository = printerRepository;
         this.securityScope = securityScope;
+        this.facturacionAutomaticaService = facturacionAutomaticaService;
     }
 
     @Override
@@ -84,6 +95,7 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         payment.setCreatedAt(OffsetDateTime.now());
         PagoComercial saved = pagoRepository.save(payment);
         reconcileInvoiceCollectionStatus(saved.getFacturaComercial(), request, true);
+        evaluarFacturacion(saved.getFacturaComercial());
         return toResponse(saved);
     }
 
@@ -101,6 +113,7 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
             revertPartialStatusIfNoPaymentsRemain(previousFactura);
         }
         reconcileInvoiceCollectionStatus(saved.getFacturaComercial(), request, movedInvoice);
+        evaluarFacturacion(saved.getFacturaComercial());
         return toResponse(saved);
     }
 
@@ -175,12 +188,45 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         target.setMetodoBanco(metodoBanco);
         target.setReferencia(trimToNull(request.getReferencia()));
         target.setMonto(request.getMonto());
+        applyCurrency(target, request);
         target.setCuentaDestino(trimToNull(request.getCuentaDestino()));
         LocalDate effectiveDate = request.getFechaPago() != null
                 ? request.getFechaPago()
                 : (target.getFechaPago() != null ? target.getFechaPago() : LocalDate.now());
         target.setFechaPago(effectiveDate);
         target.setNotas(trimToNull(request.getNotas()));
+    }
+
+    private void evaluarFacturacion(FacturaComercial factura) {
+        if (facturacionAutomaticaService == null || factura == null || factura.getId() == null) {
+            return;
+        }
+        pagoRepository.flush();
+        facturacionAutomaticaService.evaluar(factura.getId());
+    }
+
+    private void applyCurrency(PagoComercial target, CommercialPaymentRequest request) {
+        String moneda = trimToNull(request.getMoneda());
+        if (moneda != null) {
+            target.setMoneda(moneda.toUpperCase(Locale.ROOT));
+        } else if (target.getMoneda() == null || target.getMoneda().isBlank()) {
+            target.setMoneda("USD");
+        }
+        if (request.getTasaCambio() != null) {
+            if (request.getTasaCambio().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "La tasa de cambio debe ser mayor a cero.");
+            }
+            target.setTasaCambio(request.getTasaCambio());
+        } else if (target.getTasaCambio() == null) {
+            target.setTasaCambio(BigDecimal.ONE);
+        }
+        if (request.getMontoOriginal() != null) {
+            target.setMontoOriginal(request.getMontoOriginal());
+        } else if (target.getMontoOriginal() == null || "USD".equals(target.getMoneda())) {
+            target.setMontoOriginal(target.getMonto());
+        }
     }
 
     private static String normalizeMetodoBanco(String value) {
@@ -218,6 +264,9 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
                 .metodoBanco(payment.getMetodoBanco())
                 .referencia(payment.getReferencia())
                 .monto(payment.getMonto())
+                .montoOriginal(payment.getMontoOriginal())
+                .moneda(payment.getMoneda())
+                .tasaCambio(payment.getTasaCambio())
                 .cuentaDestino(payment.getCuentaDestino())
                 .fechaPago(payment.getFechaPago())
                 .notas(payment.getNotas())

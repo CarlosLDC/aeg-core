@@ -29,6 +29,15 @@ public class CommercialPaymentRequest {
     @DecimalMin(value = "0.0", inclusive = true)
     private BigDecimal monto;
 
+    @DecimalMin(value = "0.0", inclusive = true)
+    private BigDecimal montoOriginal;
+
+    @Size(max = 10)
+    private String moneda;
+
+    @DecimalMin(value = "0.0001", inclusive = true)
+    private BigDecimal tasaCambio;
+
     @Size(max = 100)
     private String cuentaDestino;
 

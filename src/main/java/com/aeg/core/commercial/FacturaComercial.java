@@ -50,6 +50,12 @@ public class FacturaComercial {
     @Column(name = "monto_total", precision = 12, scale = 2)
     private BigDecimal montoTotal;
 
+    @Column(name = "monto_minimo", precision = 12, scale = 2)
+    private BigDecimal montoMinimo;
+
+    @Column(name = "facturacion_automatica", nullable = false)
+    private boolean facturacionAutomatica = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -132,6 +138,22 @@ public class FacturaComercial {
 
     public void setMontoTotal(BigDecimal montoTotal) {
         this.montoTotal = montoTotal;
+    }
+
+    public BigDecimal getMontoMinimo() {
+        return montoMinimo;
+    }
+
+    public void setMontoMinimo(BigDecimal montoMinimo) {
+        this.montoMinimo = montoMinimo;
+    }
+
+    public boolean isFacturacionAutomatica() {
+        return facturacionAutomatica;
+    }
+
+    public void setFacturacionAutomatica(boolean facturacionAutomatica) {
+        this.facturacionAutomatica = facturacionAutomatica;
     }
 
     public OffsetDateTime getCreatedAt() {
