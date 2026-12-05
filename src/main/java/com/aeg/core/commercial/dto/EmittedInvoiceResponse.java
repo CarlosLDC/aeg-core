@@ -23,5 +23,8 @@ public class EmittedInvoiceResponse {
     private BigDecimal tasaBcv;
     private String estado;
     private OffsetDateTime fechaEmision;
+    private Long numberedById;
+    private String numberedByName;
+    private OffsetDateTime numberedAt;
     private List<EmittedInvoiceItemResponse> items;
 }

@@ -32,6 +32,7 @@ class CommercialPaymentServiceImplTest {
     private PrinterRepository printerRepository;
     private SecurityScopeService securityScope;
     private FacturacionAutomaticaService facturacionAutomaticaService;
+    private FacturaEmitidaRepository facturaEmitidaRepository;
     private CommercialPaymentServiceImpl service;
     private FacturaComercial invoice;
     private User adminUser;
@@ -43,8 +44,10 @@ class CommercialPaymentServiceImplTest {
         printerRepository = mock(PrinterRepository.class);
         securityScope = mock(SecurityScopeService.class);
         facturacionAutomaticaService = mock(FacturacionAutomaticaService.class);
+        facturaEmitidaRepository = mock(FacturaEmitidaRepository.class);
         service = new CommercialPaymentServiceImpl(
-                pagoRepository, facturaRepository, printerRepository, securityScope, facturacionAutomaticaService);
+                pagoRepository, facturaRepository, printerRepository, securityScope,
+                facturacionAutomaticaService, facturaEmitidaRepository);
 
         adminUser = new User();
         adminUser.setId(9L);
@@ -235,5 +238,38 @@ class CommercialPaymentServiceImplTest {
         verify(facturaRepository).save(invoice);
         verify(facturaRepository).save(targetInvoice);
         verify(facturacionAutomaticaService).evaluar(66L);
+    }
+
+    @Test
+    void delete_blocksWith409WhenRemainingPaymentsWouldBeLessThanEmittedTotal() {
+        PagoComercial payment = new PagoComercial();
+        payment.setFacturaComercial(invoice);
+        payment.setMetodoBanco("ZELLE");
+        payment.setMonto(new BigDecimal("2000.00"));
+
+        when(pagoRepository.findById(80L)).thenReturn(Optional.of(payment));
+        when(pagoRepository.sumMontoByFacturaComercialId(55L)).thenReturn(new BigDecimal("2000.00"));
+        when(facturaEmitidaRepository.sumTotalEmitidaByOrdenId(55L)).thenReturn(new BigDecimal("2000.00"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(80L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("409");
+        verify(pagoRepository, never()).delete(any());
+    }
+
+    @Test
+    void create_automaticallyPromotesToPagadoWhenPaymentsCoverMontoTotal() {
+        invoice.setMontoTotal(new BigDecimal("4000.00"));
+        when(pagoRepository.sumMontoByFacturaComercialId(55L)).thenReturn(new BigDecimal("4000.00"));
+
+        CommercialPaymentRequest req = new CommercialPaymentRequest();
+        req.setFacturaComercialId(55L);
+        req.setMetodoBanco("ZELLE");
+        req.setMonto(new BigDecimal("2000.00"));
+
+        service.create(req);
+
+        assertThat(invoice.getEstadoCobro()).isEqualTo("PAGADO");
+        verify(facturaRepository).save(invoice);
     }
 }

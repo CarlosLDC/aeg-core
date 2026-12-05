@@ -5,6 +5,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +22,7 @@ import com.aeg.core.commercial.dto.CommercialInvoiceItemRequest;
 import com.aeg.core.commercial.dto.CommercialInvoiceItemResponse;
 import com.aeg.core.commercial.dto.DispatchGuideRequest;
 import com.aeg.core.commercial.dto.DispatchGuideResponse;
+import com.aeg.core.commercial.dto.DispatchablePrinterResponse;
 import com.aeg.core.commercial.dto.EmittedInvoiceNumberRequest;
 import com.aeg.core.commercial.dto.EmittedInvoiceResponse;
 
@@ -55,6 +57,17 @@ public class CommercialBillingController {
             @PathVariable Long id,
             @Valid @RequestBody CommercialInvoiceItemRequest request) {
         return itemService.create(id, request);
+    }
+
+    @DeleteMapping("/{id}/items/{itemId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteItem(@PathVariable Long id, @PathVariable Long itemId) {
+        itemService.delete(id, itemId);
+    }
+
+    @GetMapping("/{id}/available-printers")
+    public List<DispatchablePrinterResponse> listAvailablePrinters(@PathVariable Long id) {
+        return dispatchGuideService.listAvailablePrinters(id);
     }
 
     @GetMapping("/{id}/dispatch-guides")

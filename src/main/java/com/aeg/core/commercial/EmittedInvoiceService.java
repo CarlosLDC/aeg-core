@@ -1,10 +1,13 @@
 package com.aeg.core.commercial;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,6 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.aeg.core.commercial.dto.EmittedInvoiceItemResponse;
 import com.aeg.core.commercial.dto.EmittedInvoiceNumberRequest;
 import com.aeg.core.commercial.dto.EmittedInvoiceResponse;
+import com.aeg.core.security.SecurityScopeService;
+import com.aeg.core.security.User;
 import com.aeg.core.servicecenter.ResourceNotFoundException;
 
 @Service
@@ -23,14 +28,25 @@ public class EmittedInvoiceService {
     private final FacturaComercialRepository facturaRepository;
     private final FacturaEmitidaRepository facturaEmitidaRepository;
     private final FacturaEmitidaItemRepository facturaEmitidaItemRepository;
+    private final SecurityScopeService securityScope;
 
     public EmittedInvoiceService(
             FacturaComercialRepository facturaRepository,
             FacturaEmitidaRepository facturaEmitidaRepository,
             FacturaEmitidaItemRepository facturaEmitidaItemRepository) {
+        this(facturaRepository, facturaEmitidaRepository, facturaEmitidaItemRepository, null);
+    }
+
+    @Autowired
+    public EmittedInvoiceService(
+            FacturaComercialRepository facturaRepository,
+            FacturaEmitidaRepository facturaEmitidaRepository,
+            FacturaEmitidaItemRepository facturaEmitidaItemRepository,
+            SecurityScopeService securityScope) {
         this.facturaRepository = facturaRepository;
         this.facturaEmitidaRepository = facturaEmitidaRepository;
         this.facturaEmitidaItemRepository = facturaEmitidaItemRepository;
+        this.securityScope = securityScope;
     }
 
     @Transactional(readOnly = true)
@@ -50,10 +66,13 @@ public class EmittedInvoiceService {
     }
 
     public EmittedInvoiceResponse updateNumbers(Long ordenId, Long emittedId, EmittedInvoiceNumberRequest request) {
-        if (request == null || (request.getNumeroFactura() == null && request.getNroControl() == null)) {
+        if (request == null
+                || (request.getNumeroFactura() == null
+                && request.getNroControl() == null
+                && request.getTasaBcv() == null)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Indica numeroFactura o nroControl.");
+                    "Indica numeroFactura, nroControl o tasaBcv.");
         }
         FacturaEmitida factura = facturaEmitidaRepository.findById(emittedId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -89,6 +108,19 @@ public class EmittedInvoiceService {
             }
             factura.setNroControl(nroControl);
         }
+        if (request.getTasaBcv() != null) {
+            if (request.getTasaBcv().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "La tasa BCV debe ser mayor a cero.");
+            }
+            factura.setTasaBcv(request.getTasaBcv());
+        }
+
+        if (trimToNull(factura.getNumeroFactura()) != null || trimToNull(factura.getNroControl()) != null) {
+            factura.setNumberedBy(resolveCurrentUserOrNull());
+            factura.setNumberedAt(OffsetDateTime.now());
+        }
 
         try {
             FacturaEmitida saved = facturaEmitidaRepository.saveAndFlush(factura);
@@ -103,7 +135,19 @@ public class EmittedInvoiceService {
         }
     }
 
+    private User resolveCurrentUserOrNull() {
+        if (securityScope == null) {
+            return null;
+        }
+        try {
+            return securityScope.currentUser();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private static EmittedInvoiceResponse toResponse(FacturaEmitida factura, List<FacturaEmitidaItem> items) {
+        User numberedBy = factura.getNumberedBy();
         return EmittedInvoiceResponse.builder()
                 .id(factura.getId())
                 .facturaComercialId(factura.getFacturaComercial() != null ? factura.getFacturaComercial().getId() : null)
@@ -113,6 +157,9 @@ public class EmittedInvoiceService {
                 .tasaBcv(factura.getTasaBcv())
                 .estado(factura.getEstado())
                 .fechaEmision(factura.getFechaEmision())
+                .numberedById(numberedBy != null ? numberedBy.getId() : null)
+                .numberedByName(numberedBy != null ? numberedBy.getName() : null)
+                .numberedAt(factura.getNumberedAt())
                 .items(items.stream().map(EmittedInvoiceService::toItemResponse).toList())
                 .build();
     }

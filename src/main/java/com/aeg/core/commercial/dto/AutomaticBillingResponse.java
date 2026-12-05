@@ -16,4 +16,6 @@ public class AutomaticBillingResponse {
     private Long facturaComercialId;
     private boolean facturacionAutomatica;
     private BigDecimal montoMinimo;
+    private Integer unidadesMinimas;
+    private String estrategiaFacturacion;
 }

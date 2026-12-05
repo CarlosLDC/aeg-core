@@ -422,8 +422,18 @@ class CommercialInvoiceServiceImplTest {
                 .build();
         CommercialInvoiceResponse incomplete = service.create(incompleteReq);
         assertThat(incomplete.isCompletada()).isFalse();
-        assertThat(incomplete.isFacturacionAutomatica()).isFalse();
+        assertThat(incomplete.isFacturacionAutomatica()).isTrue();
+        assertThat(incomplete.getEstrategiaFacturacion()).isEqualTo("FIFO");
         assertThat(incomplete.getMontoMinimo()).isNull();
+
+        CommercialInvoiceRequest manualReq = CommercialInvoiceRequest.builder()
+                .empresaId(7L)
+                .modalidad("CONSIGNACION")
+                .estadoCobro("PENDIENTE_PAGO")
+                .facturacionAutomatica(false)
+                .build();
+        CommercialInvoiceResponse manual = service.create(manualReq);
+        assertThat(manual.isFacturacionAutomatica()).isFalse();
 
         CommercialInvoiceRequest completeReq = CommercialInvoiceRequest.builder()
                 .numeroFactura("FAC-900")

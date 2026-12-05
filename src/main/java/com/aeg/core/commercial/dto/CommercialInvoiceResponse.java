@@ -32,4 +32,18 @@ public class CommercialInvoiceResponse {
     private boolean completada;
     private boolean facturacionAutomatica;
     private BigDecimal montoMinimo;
+    private Integer unidadesMinimas;
+    private String estrategiaFacturacion;
+    private String notas;
+    private int unidadesTotales;
+    private int unidadesDespachadas;
+    private int unidadesFacturadas;
+    private int unidadesEnConsignacion;
+    private BigDecimal montoFacturado;
+    private BigDecimal saldoPorFacturar;
+    private boolean minimoCubierto;
+    private boolean puedeDespachar;
+    private long facturasEmitidasCount;
+    private long facturasSinNumeroCount;
+    private String etapaOperativa;
 }

@@ -140,6 +140,16 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.POST, "/api/inventory-boxes/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PUT, "/api/inventory-boxes/**").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.DELETE, "/api/inventory-boxes/**").hasRole("ADMIN")
+				.requestMatchers(HttpMethod.GET,
+						"/api/commercial-invoices",
+						"/api/commercial-invoices/*",
+						"/api/commercial-invoices/*/items",
+						"/api/commercial-invoices/*/dispatch-guides",
+						"/api/commercial-invoices/*/emitted-invoices",
+						"/api/commercial-invoices/*/available-printers"
+				).hasAnyRole("ADMIN", "FINANCE", "SUPPORT")
+				.requestMatchers(HttpMethod.POST, "/api/commercial-invoices/*/dispatch-guides")
+						.hasAnyRole("ADMIN", "SUPPORT")
 				.requestMatchers(
 						"/api/commercial-invoices/**",
 						"/api/commercial-payments/**"

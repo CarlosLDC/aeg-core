@@ -20,5 +20,7 @@ public class CommercialInvoiceItemResponse {
     private String modeloCodigo;
     private int cantidad;
     private BigDecimal precioUnitario;
+    private long unidadesDespachadas;
+    private long unidadesPendientes;
     private OffsetDateTime createdAt;
 }

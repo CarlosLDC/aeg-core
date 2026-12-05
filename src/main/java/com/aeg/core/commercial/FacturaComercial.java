@@ -45,7 +45,7 @@ public class FacturaComercial {
     private String modalidad = "VENTA";
 
     @Column(name = "estado_cobro", nullable = false, length = 30)
-    private String estadoCobro = "PAGADO";
+    private String estadoCobro = "PENDIENTE_PAGO";
 
     @Column(name = "monto_total", precision = 12, scale = 2)
     private BigDecimal montoTotal;
@@ -53,8 +53,17 @@ public class FacturaComercial {
     @Column(name = "monto_minimo", precision = 12, scale = 2)
     private BigDecimal montoMinimo;
 
+    @Column(name = "unidades_minimas")
+    private Integer unidadesMinimas;
+
     @Column(name = "facturacion_automatica", nullable = false)
-    private boolean facturacionAutomatica = false;
+    private boolean facturacionAutomatica = true;
+
+    @Column(name = "estrategia_facturacion", nullable = false, length = 20)
+    private String estrategiaFacturacion = "FIFO";
+
+    @Column(name = "notas")
+    private String notas;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -68,7 +77,10 @@ public class FacturaComercial {
             modalidad = "VENTA";
         }
         if (estadoCobro == null || estadoCobro.isBlank()) {
-            estadoCobro = "PAGADO";
+            estadoCobro = "PENDIENTE_PAGO";
+        }
+        if (estrategiaFacturacion == null || estrategiaFacturacion.isBlank()) {
+            estrategiaFacturacion = "FIFO";
         }
     }
 
@@ -148,12 +160,36 @@ public class FacturaComercial {
         this.montoMinimo = montoMinimo;
     }
 
+    public Integer getUnidadesMinimas() {
+        return unidadesMinimas;
+    }
+
+    public void setUnidadesMinimas(Integer unidadesMinimas) {
+        this.unidadesMinimas = unidadesMinimas;
+    }
+
     public boolean isFacturacionAutomatica() {
         return facturacionAutomatica;
     }
 
     public void setFacturacionAutomatica(boolean facturacionAutomatica) {
         this.facturacionAutomatica = facturacionAutomatica;
+    }
+
+    public String getEstrategiaFacturacion() {
+        return estrategiaFacturacion;
+    }
+
+    public void setEstrategiaFacturacion(String estrategiaFacturacion) {
+        this.estrategiaFacturacion = estrategiaFacturacion;
+    }
+
+    public String getNotas() {
+        return notas;
+    }
+
+    public void setNotas(String notas) {
+        this.notas = notas;
     }
 
     public OffsetDateTime getCreatedAt() {

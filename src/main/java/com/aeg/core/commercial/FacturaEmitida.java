@@ -14,6 +14,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import com.aeg.core.security.User;
+
 @Entity
 @Table(name = "facturas_emitidas")
 public class FacturaEmitida {
@@ -46,6 +48,13 @@ public class FacturaEmitida {
 
     @Column(name = "fecha_emision", nullable = false)
     private OffsetDateTime fechaEmision;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "numbered_by")
+    private User numberedBy;
+
+    @Column(name = "numbered_at")
+    private OffsetDateTime numberedAt;
 
     @PrePersist
     void onCreate() {
@@ -119,5 +128,21 @@ public class FacturaEmitida {
 
     public void setFechaEmision(OffsetDateTime fechaEmision) {
         this.fechaEmision = fechaEmision;
+    }
+
+    public User getNumberedBy() {
+        return numberedBy;
+    }
+
+    public void setNumberedBy(User numberedBy) {
+        this.numberedBy = numberedBy;
+    }
+
+    public OffsetDateTime getNumberedAt() {
+        return numberedAt;
+    }
+
+    public void setNumberedAt(OffsetDateTime numberedAt) {
+        this.numberedAt = numberedAt;
     }
 }

@@ -5,13 +5,17 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.aeg.core.branch.Branch;
 import com.aeg.core.client.Client;
+import com.aeg.core.commercial.FacturaEmitidaItemRepository;
 import com.aeg.core.company.Company;
 import com.aeg.core.company.OrganizationType;
 import com.aeg.core.distributor.Distributor;
@@ -49,6 +53,7 @@ public class SeniatReportService {
     private final SoftwareRepository softwareRepository;
     private final SparePartRepository sparePartRepository;
     private final ReportParametersRepository reportParametersRepository;
+    private final FacturaEmitidaItemRepository facturaEmitidaItemRepository;
 
     public SeniatReportService(
             PrinterRepository printerRepository,
@@ -58,6 +63,21 @@ public class SeniatReportService {
             SoftwareRepository softwareRepository,
             SparePartRepository sparePartRepository,
             ReportParametersRepository reportParametersRepository) {
+        this(printerRepository, distributorRepository, annualInspectionRepository,
+                technicalServiceVisitRepository, softwareRepository, sparePartRepository,
+                reportParametersRepository, null);
+    }
+
+    @Autowired
+    public SeniatReportService(
+            PrinterRepository printerRepository,
+            DistributorRepository distributorRepository,
+            AnnualInspectionRepository annualInspectionRepository,
+            TechnicalServiceVisitRepository technicalServiceVisitRepository,
+            SoftwareRepository softwareRepository,
+            SparePartRepository sparePartRepository,
+            ReportParametersRepository reportParametersRepository,
+            FacturaEmitidaItemRepository facturaEmitidaItemRepository) {
         this.printerRepository = printerRepository;
         this.distributorRepository = distributorRepository;
         this.annualInspectionRepository = annualInspectionRepository;
@@ -65,6 +85,7 @@ public class SeniatReportService {
         this.softwareRepository = softwareRepository;
         this.sparePartRepository = sparePartRepository;
         this.reportParametersRepository = reportParametersRepository;
+        this.facturaEmitidaItemRepository = facturaEmitidaItemRepository;
     }
 
     @Transactional(readOnly = true)
@@ -124,9 +145,26 @@ public class SeniatReportService {
     }
 
     private List<EnajenacionRow> disposedRows() {
+        Map<Long, String> emittedInvoiceNumbers = loadEmittedInvoiceNumbers();
         return printerRepository.findDisposedForReports(DISPOSED).stream()
-                .map(SeniatReportService::toRow)
+                .map(printer -> toRow(printer, emittedInvoiceNumbers))
                 .toList();
+    }
+
+    private Map<Long, String> loadEmittedInvoiceNumbers() {
+        if (facturaEmitidaItemRepository == null) {
+            return Map.of();
+        }
+        Map<Long, String> map = new HashMap<>();
+        List<Object[]> rows = facturaEmitidaItemRepository.findBilledInvoiceNumbersByPrinterId();
+        if (rows != null) {
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2 && row[0] instanceof Number printerId && row[1] instanceof String number) {
+                    map.putIfAbsent(printerId.longValue(), number);
+                }
+            }
+        }
+        return map;
     }
 
     private InventoryCounts inventory(int customs) {
@@ -196,7 +234,7 @@ public class SeniatReportService {
                 .toList();
     }
 
-    private static EnajenacionRow toRow(Printer printer) {
+    private static EnajenacionRow toRow(Printer printer, Map<Long, String> emittedInvoiceNumbers) {
         Client client = printer.getClient();
         Branch clientBranch = client == null ? null : client.getBranch();
         Company clientCompany = clientBranch == null ? null : clientBranch.getCompany();
@@ -209,9 +247,12 @@ public class SeniatReportService {
         boolean direct = distributor == null
                 || factory
                 || ReportWindows.sameRif(distributorRif, AegManufacturerProfile.RIF);
-        String invoice = printer.getFacturaComercial() == null
-                ? ""
-                : ReportSheets.blank(printer.getFacturaComercial().getNumeroFactura());
+        String emittedNumber = printer.getId() != null ? emittedInvoiceNumbers.get(printer.getId()) : null;
+        String invoice = emittedNumber != null && !emittedNumber.isBlank()
+                ? ReportSheets.blank(emittedNumber)
+                : (printer.getFacturaComercial() == null
+                        ? ""
+                        : ReportSheets.blank(printer.getFacturaComercial().getNumeroFactura()));
         return new EnajenacionRow(
                 ReportSheets.blank(printer.getFiscalSerial()),
                 printer.getModel() == null ? "" : ReportSheets.blank(printer.getModel().getModelCode()),

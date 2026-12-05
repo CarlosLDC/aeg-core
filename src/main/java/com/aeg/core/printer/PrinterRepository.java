@@ -139,4 +139,27 @@ public interface PrinterRepository extends JpaRepository<Printer, Long> {
     int clearFacturaComercialByFacturaIdAndPrinterId(
             @Param("facturaId") Long facturaId,
             @Param("printerId") Long printerId);
+
+    @Query("""
+            SELECT p FROM Printer p
+            LEFT JOIN FETCH p.model
+            LEFT JOIN FETCH p.box
+            WHERE p.model.id IN :modelIds
+              AND NOT EXISTS (
+                  SELECT gi.id FROM GuiaDespachoItem gi
+                  WHERE gi.impresora.id = p.id
+              )
+              AND (
+                  (p.facturaComercial IS NULL
+                   AND p.distributor IS NULL
+                   AND p.client IS NULL
+                   AND p.status IN (com.aeg.core.printer.PrinterStatus.SIN_ASIGNAR,
+                                    com.aeg.core.printer.PrinterStatus.DE_FABRICA))
+                  OR p.facturaComercial.id = :ordenId
+              )
+            ORDER BY p.fiscalSerial ASC
+            """)
+    List<Printer> findDispatchableForOrder(
+            @Param("ordenId") Long ordenId,
+            @Param("modelIds") Collection<Long> modelIds);
 }

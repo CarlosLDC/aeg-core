@@ -13,6 +13,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import com.aeg.core.distributor.Distributor;
+import com.aeg.core.security.User;
+
 @Entity
 @Table(name = "guias_despacho")
 public class GuiaDespacho {
@@ -30,6 +33,17 @@ public class GuiaDespacho {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_factura_comercial", nullable = false)
     private FacturaComercial facturaComercial;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_distribuidor")
+    private Distributor distributor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by")
+    private User createdBy;
+
+    @Column(name = "notas")
+    private String notas;
 
     @Column(name = "fecha_despacho", nullable = false)
     private OffsetDateTime fechaDespacho;
@@ -76,6 +90,30 @@ public class GuiaDespacho {
 
     public void setFacturaComercial(FacturaComercial facturaComercial) {
         this.facturaComercial = facturaComercial;
+    }
+
+    public Distributor getDistributor() {
+        return distributor;
+    }
+
+    public void setDistributor(Distributor distributor) {
+        this.distributor = distributor;
+    }
+
+    public User getCreatedBy() {
+        return createdBy;
+    }
+
+    public void setCreatedBy(User createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public String getNotas() {
+        return notas;
+    }
+
+    public void setNotas(String notas) {
+        this.notas = notas;
     }
 
     public OffsetDateTime getFechaDespacho() {

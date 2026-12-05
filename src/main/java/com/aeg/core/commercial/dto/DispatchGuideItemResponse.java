@@ -16,6 +16,12 @@ public class DispatchGuideItemResponse {
     private Long id;
     private Long impresoraId;
     private String serialFiscal;
+    private Long modeloId;
+    private String modeloCodigo;
     private Long facturaComercialItemId;
     private BigDecimal precioUnitario;
+    private String printerStatus;
+    private Boolean printerPaid;
+    private boolean facturada;
+    private String numeroFacturaEmitida;
 }

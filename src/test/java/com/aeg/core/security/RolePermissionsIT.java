@@ -82,6 +82,11 @@ class RolePermissionsIT {
     @MockitoBean
     MqttConnectionProbeService mqttConnectionProbeService;
 
+    static Long sharedPrinterId;
+    static Long sharedDistributorUserId;
+    static Long sharedServiceCenterTechnicianUserId;
+    static Long sharedServiceCenterId;
+
     Long printerId;
     Long distributorUserId;
     Long serviceCenterTechnicianUserId;
@@ -89,6 +94,13 @@ class RolePermissionsIT {
 
     @BeforeEach
     void seedFixtures() throws Exception {
+        if (sharedPrinterId != null) {
+            printerId = sharedPrinterId;
+            distributorUserId = sharedDistributorUserId;
+            serviceCenterTechnicianUserId = sharedServiceCenterTechnicianUserId;
+            serviceCenterId = sharedServiceCenterId;
+            return;
+        }
         Company company = new Company();
         company.setBusinessName("Role Perm Co");
         company.setRif("V55599901");
@@ -149,6 +161,11 @@ class RolePermissionsIT {
 
         distributorUserId = distributorUser.getId();
         serviceCenterTechnicianUserId = serviceCenterTechnician.getId();
+
+        sharedPrinterId = printerId;
+        sharedDistributorUserId = distributorUserId;
+        sharedServiceCenterTechnicianUserId = serviceCenterTechnicianUserId;
+        sharedServiceCenterId = serviceCenterId;
     }
 
     @Test
@@ -368,6 +385,31 @@ class RolePermissionsIT {
         assertThat(get("/api/annual-inspections", financeToken).statusCode()).isEqualTo(403);
         assertThat(get("/api/fiscal-books/printers", financeToken).statusCode()).isEqualTo(403);
         assertThat(get("/api/admin/users", financeToken).statusCode()).isEqualTo(403);
+
+        // Finanzas no crea guías de despacho (tarea de Soporte/Admin)
+        assertThat(post("/api/commercial-invoices/1/dispatch-guides", "{\"items\":[]}", financeToken).statusCode())
+                .isEqualTo(403);
+    }
+
+    @Test
+    void supportRoleCanReadOrdersAndCreateDispatchGuidesButCannotManageOrdersOrPayments() throws Exception {
+        ensureUser("support-perm@test.local", Role.SUPPORT, null, null, null);
+        var supportLogin = login("support-perm@test.local", PASS, "CORE_ADMIN");
+        assertThat(supportLogin.statusCode()).isEqualTo(200);
+        Matcher matcher = Pattern.compile("\"token\":\"([^\"]+)\"").matcher(supportLogin.body());
+        assertThat(matcher.find()).isTrue();
+        String supportToken = matcher.group(1);
+
+        // Soporte puede consultar órdenes y acceder a crear guías (sin 403)
+        assertThat(get("/api/commercial-invoices", supportToken).statusCode()).isEqualTo(200);
+        assertThat(post("/api/commercial-invoices/999999/dispatch-guides", "{\"items\":[{\"impresoraId\":1,\"facturaComercialItemId\":1}]}", supportToken).statusCode())
+                .isNotEqualTo(403);
+
+        // Soporte NO puede crear/modificar órdenes, pagos ni numerar facturas emitidas
+        assertThat(post("/api/commercial-invoices", "{\"empresaId\":1}", supportToken).statusCode()).isEqualTo(403);
+        assertThat(get("/api/commercial-payments", supportToken).statusCode()).isEqualTo(403);
+        assertThat(post("/api/commercial-payments", "{\"facturaComercialId\":1,\"metodoBanco\":\"ZELLE\"}", supportToken).statusCode()).isEqualTo(403);
+        assertThat(patch("/api/commercial-invoices/1/emitted-invoices/1", "{\"numeroFactura\":\"F-1\"}", supportToken).statusCode()).isEqualTo(403);
     }
 
     private User ensureUser(

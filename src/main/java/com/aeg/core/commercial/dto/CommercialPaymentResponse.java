@@ -33,4 +33,5 @@ public class CommercialPaymentResponse {
     private Long registeredById;
     private String registeredByName;
     private OffsetDateTime createdAt;
+    private BillingEvaluationResponse facturacion;
 }

@@ -24,4 +24,20 @@ public interface FacturaComercialItemRepository extends JpaRepository<FacturaCom
             WHERE i.id IN :ids
             """)
     List<FacturaComercialItem> findAllByIdInWithModel(@Param("ids") Collection<Long> ids);
+
+    @Query("""
+            SELECT i.facturaComercial.id, COALESCE(SUM(i.cantidad), 0)
+            FROM FacturaComercialItem i
+            GROUP BY i.facturaComercial.id
+            """)
+    List<Object[]> summarizeUnitsByOrdenId();
+
+    @Query("""
+            SELECT COALESCE(SUM(i.cantidad), 0)
+            FROM FacturaComercialItem i
+            WHERE i.facturaComercial.id = :ordenId
+            """)
+    Long sumUnitsByOrdenId(@Param("ordenId") Long ordenId);
+
+    void deleteByFacturaComercial_Id(Long facturaComercialId);
 }

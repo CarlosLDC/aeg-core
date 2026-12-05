@@ -19,6 +19,11 @@ public class DispatchGuideResponse {
     private String nroGuia;
     private OffsetDateTime fechaDespacho;
     private String estado;
+    private Long distributorId;
+    private String distributorName;
+    private Long createdById;
+    private String createdByName;
+    private String notas;
     private List<DispatchGuideItemResponse> items;
     private BillingEvaluationResponse facturacion;
 }

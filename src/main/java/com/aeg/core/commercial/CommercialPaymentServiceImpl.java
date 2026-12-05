@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.aeg.core.commercial.dto.BillingEvaluationResponse;
 import com.aeg.core.commercial.dto.CommercialPaymentRequest;
 import com.aeg.core.commercial.dto.CommercialPaymentResponse;
 import com.aeg.core.printer.PrinterRepository;
@@ -33,18 +34,19 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
     private final PrinterRepository printerRepository;
     private final SecurityScopeService securityScope;
     private final FacturacionAutomaticaService facturacionAutomaticaService;
+    private final FacturaEmitidaRepository facturaEmitidaRepository;
 
     public CommercialPaymentServiceImpl(
             PagoComercialRepository pagoRepository,
             FacturaComercialRepository facturaRepository) {
-        this(pagoRepository, facturaRepository, null, null);
+        this(pagoRepository, facturaRepository, null, null, null, null);
     }
 
     public CommercialPaymentServiceImpl(
             PagoComercialRepository pagoRepository,
             FacturaComercialRepository facturaRepository,
             PrinterRepository printerRepository) {
-        this(pagoRepository, facturaRepository, printerRepository, null);
+        this(pagoRepository, facturaRepository, printerRepository, null, null, null);
     }
 
     public CommercialPaymentServiceImpl(
@@ -52,7 +54,17 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
             FacturaComercialRepository facturaRepository,
             PrinterRepository printerRepository,
             SecurityScopeService securityScope) {
-        this(pagoRepository, facturaRepository, printerRepository, securityScope, null);
+        this(pagoRepository, facturaRepository, printerRepository, securityScope, null, null);
+    }
+
+    public CommercialPaymentServiceImpl(
+            PagoComercialRepository pagoRepository,
+            FacturaComercialRepository facturaRepository,
+            PrinterRepository printerRepository,
+            SecurityScopeService securityScope,
+            FacturacionAutomaticaService facturacionAutomaticaService) {
+        this(pagoRepository, facturaRepository, printerRepository, securityScope,
+                facturacionAutomaticaService, null);
     }
 
     @Autowired
@@ -61,12 +73,14 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
             FacturaComercialRepository facturaRepository,
             PrinterRepository printerRepository,
             SecurityScopeService securityScope,
-            FacturacionAutomaticaService facturacionAutomaticaService) {
+            FacturacionAutomaticaService facturacionAutomaticaService,
+            FacturaEmitidaRepository facturaEmitidaRepository) {
         this.pagoRepository = pagoRepository;
         this.facturaRepository = facturaRepository;
         this.printerRepository = printerRepository;
         this.securityScope = securityScope;
         this.facturacionAutomaticaService = facturacionAutomaticaService;
+        this.facturaEmitidaRepository = facturaEmitidaRepository;
     }
 
     @Override
@@ -94,40 +108,92 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         payment.setRegisteredBy(resolveCurrentUserOrNull());
         payment.setCreatedAt(OffsetDateTime.now());
         PagoComercial saved = pagoRepository.save(payment);
+        pagoRepository.flush();
         reconcileInvoiceCollectionStatus(saved.getFacturaComercial(), request, true);
-        evaluarFacturacion(saved.getFacturaComercial());
-        return toResponse(saved);
+        BillingEvaluationResponse evaluation = evaluarFacturacion(saved.getFacturaComercial());
+        return toResponse(saved, evaluation);
     }
 
     @Override
     public CommercialPaymentResponse update(Long id, CommercialPaymentRequest request) {
         PagoComercial payment = findEntityById(id);
         FacturaComercial previousFactura = payment.getFacturaComercial();
+        BigDecimal previousMonto = safeAmount(payment.getMonto());
         applyRequest(payment, request);
         PagoComercial saved = pagoRepository.save(payment);
+        pagoRepository.flush();
+
         boolean movedInvoice = previousFactura != null
                 && saved.getFacturaComercial() != null
                 && !Objects.equals(previousFactura.getId(), saved.getFacturaComercial().getId());
+
         if (movedInvoice) {
-            pagoRepository.flush();
-            revertPartialStatusIfNoPaymentsRemain(previousFactura);
+            assertPaidCoversEmitted(previousFactura);
+            reconcileStatusAfterChange(previousFactura);
+        } else if (safeAmount(saved.getMonto()).compareTo(previousMonto) < 0) {
+            assertPaidCoversEmitted(saved.getFacturaComercial());
         }
+
         reconcileInvoiceCollectionStatus(saved.getFacturaComercial(), request, movedInvoice);
-        evaluarFacturacion(saved.getFacturaComercial());
-        return toResponse(saved);
+        BillingEvaluationResponse evaluation = evaluarFacturacion(saved.getFacturaComercial());
+        return toResponse(saved, evaluation);
     }
 
     @Override
     public void delete(Long id) {
         PagoComercial payment = findEntityById(id);
         FacturaComercial factura = payment.getFacturaComercial();
+        BigDecimal removedAmount = safeAmount(payment.getMonto());
+        assertDeletionCoversEmitted(factura, removedAmount);
         pagoRepository.delete(payment);
         pagoRepository.flush();
-        revertPartialStatusIfNoPaymentsRemain(factura);
+        reconcileStatusAfterChange(factura);
     }
 
-    private void revertPartialStatusIfNoPaymentsRemain(FacturaComercial factura) {
+    private void assertDeletionCoversEmitted(FacturaComercial factura, BigDecimal removedAmount) {
+        if (facturaEmitidaRepository == null || factura == null || factura.getId() == null) {
+            return;
+        }
+        BigDecimal emitted = safeAmount(facturaEmitidaRepository.sumTotalEmitidaByOrdenId(factura.getId()));
+        if (emitted.signum() <= 0) {
+            return;
+        }
+        BigDecimal currentPaid = safeAmount(pagoRepository.sumMontoByFacturaComercialId(factura.getId()));
+        BigDecimal afterDelete = currentPaid.subtract(removedAmount);
+        if (afterDelete.compareTo(emitted) < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede eliminar este pago porque respalda facturas ya emitidas.");
+        }
+    }
+
+    private void assertPaidCoversEmitted(FacturaComercial factura) {
+        if (facturaEmitidaRepository == null || factura == null || factura.getId() == null) {
+            return;
+        }
+        BigDecimal emitted = safeAmount(facturaEmitidaRepository.sumTotalEmitidaByOrdenId(factura.getId()));
+        if (emitted.signum() <= 0) {
+            return;
+        }
+        BigDecimal currentPaid = safeAmount(pagoRepository.sumMontoByFacturaComercialId(factura.getId()));
+        if (currentPaid.compareTo(emitted) < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede reducir o mover este pago porque el total abonado quedaría por debajo de las facturas ya emitidas.");
+        }
+    }
+
+    private void reconcileStatusAfterChange(FacturaComercial factura) {
         if (factura == null || factura.getId() == null) {
+            return;
+        }
+        if (factura.getMontoTotal() != null && factura.getMontoTotal().signum() > 0) {
+            BigDecimal totalPaid = safeAmount(pagoRepository.sumMontoByFacturaComercialId(factura.getId()));
+            String previous = factura.getEstadoCobro();
+            CommercialInvoiceServiceImpl.syncCollectionStatusFromTotals(factura, totalPaid);
+            if (!Objects.equals(previous, factura.getEstadoCobro())) {
+                facturaRepository.save(factura);
+            }
             return;
         }
         if ("PAGO_PARCIAL".equalsIgnoreCase(factura.getEstadoCobro())
@@ -149,6 +215,21 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
             FacturaComercial savedFactura = facturaRepository.save(factura);
             CommercialInvoiceServiceImpl.settleCreditPrinters(savedFactura, printerRepository);
             return;
+        }
+        if (factura.getMontoTotal() != null && factura.getMontoTotal().signum() > 0 && factura.getId() != null) {
+            BigDecimal totalPaid = pagoRepository.sumMontoByFacturaComercialId(factura.getId());
+            if (totalPaid != null) {
+                String previous = factura.getEstadoCobro();
+                CommercialInvoiceServiceImpl.syncCollectionStatusFromTotals(factura, totalPaid);
+                if (!Objects.equals(previous, factura.getEstadoCobro())) {
+                    FacturaComercial savedFactura = facturaRepository.save(factura);
+                    if ("PAGADO".equalsIgnoreCase(savedFactura.getEstadoCobro())
+                            && !savedFactura.isFacturacionAutomatica()) {
+                        CommercialInvoiceServiceImpl.settleCreditPrinters(savedFactura, printerRepository);
+                    }
+                }
+                return;
+            }
         }
         if (shouldPromotePending
                 && "PENDIENTE_PAGO".equalsIgnoreCase(factura.getEstadoCobro())
@@ -197,12 +278,12 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         target.setNotas(trimToNull(request.getNotas()));
     }
 
-    private void evaluarFacturacion(FacturaComercial factura) {
+    private BillingEvaluationResponse evaluarFacturacion(FacturaComercial factura) {
         if (facturacionAutomaticaService == null || factura == null || factura.getId() == null) {
-            return;
+            return null;
         }
         pagoRepository.flush();
-        facturacionAutomaticaService.evaluar(factura.getId());
+        return facturacionAutomaticaService.evaluar(factura.getId());
     }
 
     private void applyCurrency(PagoComercial target, CommercialPaymentRequest request) {
@@ -229,6 +310,10 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
         }
     }
 
+    private static BigDecimal safeAmount(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
     private static String normalizeMetodoBanco(String value) {
         if (value == null || value.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El campo metodoBanco es obligatorio.");
@@ -251,6 +336,12 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
     }
 
     public static CommercialPaymentResponse toResponse(PagoComercial payment) {
+        return toResponse(payment, null);
+    }
+
+    public static CommercialPaymentResponse toResponse(
+            PagoComercial payment,
+            BillingEvaluationResponse facturacion) {
         FacturaComercial factura = payment.getFacturaComercial();
         ClienteComercial cliente = factura != null ? factura.getClienteComercial() : null;
         User registeredBy = payment.getRegisteredBy();
@@ -273,6 +364,7 @@ public class CommercialPaymentServiceImpl implements CommercialPaymentService {
                 .registeredById(registeredBy != null ? registeredBy.getId() : null)
                 .registeredByName(registeredBy != null ? registeredBy.getName() : null)
                 .createdAt(payment.getCreatedAt())
+                .facturacion(facturacion)
                 .build();
     }
 }

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import com.aeg.core.commercial.dto.BillingEvaluationResponse;
 import com.aeg.core.printer.Printer;
 import com.aeg.core.printer.PrinterRepository;
+import com.aeg.core.printer.PrinterStatus;
 
 class FacturacionAutomaticaServiceTest {
 
@@ -30,6 +31,7 @@ class FacturacionAutomaticaServiceTest {
     private GuiaDespachoItemRepository guiaDespachoItemRepository;
     private FacturaEmitidaRepository facturaEmitidaRepository;
     private FacturaEmitidaItemRepository facturaEmitidaItemRepository;
+    private PrinterRepository printerRepository;
     private FacturacionAutomaticaService service;
 
     private FacturaComercial orden;
@@ -45,18 +47,19 @@ class FacturacionAutomaticaServiceTest {
         guiaDespachoItemRepository = mock(GuiaDespachoItemRepository.class);
         facturaEmitidaRepository = mock(FacturaEmitidaRepository.class);
         facturaEmitidaItemRepository = mock(FacturaEmitidaItemRepository.class);
-        PrinterRepository printerRepository = mock(PrinterRepository.class);
+        printerRepository = mock(PrinterRepository.class);
 
         orden = new FacturaComercial();
         setId(orden, 1L);
         orden.setFacturacionAutomatica(true);
-        orden.setMontoTotal(new BigDecimal("2000.00"));
+        orden.setEstrategiaFacturacion(FacturacionAutomaticaService.ESTRATEGIA_FIFO);
+        orden.setMontoTotal(new BigDecimal("4000.00"));
 
         queue.clear();
-        queue.add(guideItem(1L, "S1"));
-        queue.add(guideItem(2L, "S2"));
-        queue.add(guideItem(3L, "S3"));
-        queue.add(guideItem(4L, "S4"));
+        queue.add(guideItem(1L, "S1", "1000.00"));
+        queue.add(guideItem(2L, "S2", "1000.00"));
+        queue.add(guideItem(3L, "S3", "1000.00"));
+        queue.add(guideItem(4L, "S4", "1000.00"));
         payments.clear();
         emitted.clear();
         emittedItems.clear();
@@ -106,41 +109,76 @@ class FacturacionAutomaticaServiceTest {
     }
 
     @Test
-    void creditExample_emitsFifoPrefixAndSecondCallDoesNotRepeat() {
-        payments.add(payment("600.00"));
+    void fourPrintersScenario_promotesPaidPrintersToAsignadaAndKeepsRestInConsignment() {
+        // Pago inicial de $2000 -> factura 2 seriales (S1, S2) y pasan de EN_CONSIGNACION a ASIGNADA.
+        payments.add(payment("2000.00"));
         BillingEvaluationResponse first = service.evaluar(1L);
         assertThat(first.isEmitida()).isTrue();
-        assertThat(first.getSeriales()).containsExactly("S1");
-        assertThat(first.getTotalUsd()).isEqualByComparingTo("500.00");
-        assertThat(first.getSaldoDisponibleUsd()).isEqualByComparingTo("100.00");
+        assertThat(first.getSeriales()).containsExactly("S1", "S2");
+        assertThat(first.getTotalUsd()).isEqualByComparingTo("2000.00");
+        assertThat(first.getSaldoDisponibleUsd()).isEqualByComparingTo("0.00");
 
+        assertThat(queue.get(0).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(queue.get(0).getImpresora().getPaid()).isTrue();
+        assertThat(queue.get(1).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(queue.get(1).getImpresora().getPaid()).isTrue();
+        assertThat(queue.get(2).getImpresora().getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
+        assertThat(queue.get(2).getImpresora().getPaid()).isFalse();
+        assertThat(queue.get(3).getImpresora().getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
+        assertThat(queue.get(3).getImpresora().getPaid()).isFalse();
+
+        // Re-evaluación idempotente: no repite emisión.
         BillingEvaluationResponse repeated = service.evaluar(1L);
         assertThat(repeated.isEmitida()).isFalse();
-        assertThat(repeated.getSaldoDisponibleUsd()).isEqualByComparingTo("100.00");
         assertThat(emitted).hasSize(1);
 
-        payments.add(payment("200.00"));
+        // Abono de $500 -> no alcanza $1000, no emite factura todavía.
+        payments.add(payment("500.00"));
         BillingEvaluationResponse second = service.evaluar(1L);
         assertThat(second.isEmitida()).isFalse();
         assertThat(second.getSeriales()).isEmpty();
-        assertThat(second.getSaldoDisponibleUsd()).isEqualByComparingTo("300.00");
+        assertThat(second.getSaldoDisponibleUsd()).isEqualByComparingTo("500.00");
+        assertThat(queue.get(2).getImpresora().getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
 
-        payments.add(payment("700.00"));
+        // Otro abono de $500 -> acumula $1000, factura S3 y la promueve a ASIGNADA.
+        payments.add(payment("500.00"));
         BillingEvaluationResponse third = service.evaluar(1L);
         assertThat(third.isEmitida()).isTrue();
-        assertThat(third.getSeriales()).containsExactly("S2", "S3");
+        assertThat(third.getSeriales()).containsExactly("S3");
         assertThat(third.getTotalUsd()).isEqualByComparingTo("1000.00");
         assertThat(third.getSaldoDisponibleUsd()).isEqualByComparingTo("0.00");
+        assertThat(queue.get(2).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(queue.get(2).getImpresora().getPaid()).isTrue();
+        assertThat(queue.get(3).getImpresora().getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
 
-        payments.add(payment("500.00"));
+        // Abono final de $1000 -> factura S4 y completa la orden.
+        payments.add(payment("1000.00"));
         BillingEvaluationResponse fourth = service.evaluar(1L);
         assertThat(fourth.isEmitida()).isTrue();
         assertThat(fourth.getSeriales()).containsExactly("S4");
-        assertThat(fourth.getTotalUsd()).isEqualByComparingTo("500.00");
-        assertThat(fourth.getSaldoDisponibleUsd()).isEqualByComparingTo("0.00");
+        assertThat(fourth.getTotalUsd()).isEqualByComparingTo("1000.00");
+        assertThat(queue.get(3).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
         assertThat(emitted).hasSize(3);
-        assertThat(emittedItems).extracting(FacturaEmitidaItem::getSerialFiscal)
-                .containsExactly("S1", "S2", "S3", "S4");
+    }
+
+    @Test
+    void greedyStrategy_billsSmallerSerialsWithoutHeadOfLineBlocking() {
+        orden.setEstrategiaFacturacion(FacturacionAutomaticaService.ESTRATEGIA_GREEDY);
+        queue.clear();
+        queue.add(guideItem(1L, "EXPENSIVE-1", "1500.00"));
+        queue.add(guideItem(2L, "CHEAP-1", "500.00"));
+        queue.add(guideItem(3L, "CHEAP-2", "500.00"));
+
+        payments.add(payment("1000.00"));
+        BillingEvaluationResponse res = service.evaluar(1L);
+
+        assertThat(res.isEmitida()).isTrue();
+        assertThat(res.getSeriales()).containsExactly("CHEAP-1", "CHEAP-2");
+        assertThat(res.getTotalUsd()).isEqualByComparingTo("1000.00");
+        assertThat(res.getSaldoDisponibleUsd()).isEqualByComparingTo("0.00");
+        assertThat(queue.get(0).getImpresora().getStatus()).isEqualTo(PrinterStatus.EN_CONSIGNACION);
+        assertThat(queue.get(1).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
+        assertThat(queue.get(2).getImpresora().getStatus()).isEqualTo(PrinterStatus.ASIGNADA);
     }
 
     @Test
@@ -158,15 +196,17 @@ class FacturacionAutomaticaServiceTest {
         verify(facturaRepository, never()).findByIdForUpdate(any());
     }
 
-    private GuiaDespachoItem guideItem(Long id, String serial) {
+    private GuiaDespachoItem guideItem(Long id, String serial, String price) {
         FacturaComercialItem line = new FacturaComercialItem();
         line.setId(id);
-        line.setPrecioUnitario(new BigDecimal("500.00"));
+        line.setPrecioUnitario(new BigDecimal(price));
         line.setCantidad(1);
 
         Printer printer = new Printer();
         printer.setId(id);
         printer.setFiscalSerial(serial);
+        printer.setStatus(PrinterStatus.EN_CONSIGNACION);
+        printer.setPaid(Boolean.FALSE);
 
         GuiaDespacho guide = new GuiaDespacho();
         guide.setId(1L);
